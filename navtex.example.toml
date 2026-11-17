@@ -14,6 +14,10 @@ mode = "live"
                              # leave out for the system's default input
 log_dir = 'logs'             # a text log is written here (the folder is created)
 db_file = 'navtex.db'        # SQLite log of every line (use a local disk)
+# frequency = 518            # kHz: a label for the logs, it does not tune anything.
+                             # 424, 486, 490, 518 and 4209.5 are the known NAVTEX
+                             # frequencies; any other positive number also works
+                             # (with a warning). Use one database per frequency.
 # centre_freq = 1700.0       # Hz, the midpoint of the two tones (170 Hz apart)
 # tones_inverted = false     # true if the mark tone is the lower one
 # loop_gain = 0.05           # bit-clock loop gain

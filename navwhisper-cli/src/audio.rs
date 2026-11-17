@@ -39,6 +39,10 @@ pub enum Message {
 // Choosing a device
 // ---------------------------------------------------------------------------
 
+/// Added to the errors about the sound input that a newcomer meets when
+/// starting: it points to the topic that explains them.
+pub const AUDIO_HINT: &str = "(see: navwhisper --guide audio)";
+
 /// Which of the input devices to use.
 ///
 /// * nothing asked for: the system's default input device;
@@ -51,7 +55,8 @@ pub fn choose_device(names: &[String], default: Option<usize>, wanted: Option<&D
     let wanted = match wanted {
         None => {
             return default.ok_or_else(|| {
-                "there is no default audio input device (see --list-devices, and choose one with device = ...)"
+                "there is no default audio input device (see --list-devices, and choose one with device = ...; \
+                 or see: navwhisper --guide audio)"
                     .to_string()
             });
         }
@@ -84,7 +89,10 @@ pub fn choose_device(names: &[String], default: Option<usize>, wanted: Option<&D
 fn by_index(count: usize, index: i64) -> Result<usize, String> {
     match usize::try_from(index) {
         Ok(i) if i < count => Ok(i),
-        _ if count == 0 => Err(format!("device {index} does not exist: there are no audio input devices")),
+        _ if count == 0 => Err(format!("device {index} does not exist: there are no audio input devices {AUDIO_HINT}")),
+        _ if count == 1 => Err(format!(
+            "device {index} does not exist: there is only one audio input device, number 0 (see --list-devices)"
+        )),
         _ => Err(format!(
             "device {index} does not exist: the input devices are numbered 0 to {} (see --list-devices)",
             count - 1
@@ -170,7 +178,7 @@ impl LiveSource {
         let device = &devices.list[index];
         let (sender, receiver) = mpsc::channel();
         let stream = build_stream(&device.device, &device.name, rate, sender)?;
-        stream.play().map_err(|e| format!("cannot start audio input '{}': {e}", device.name))?;
+        stream.play().map_err(|e| format!("cannot start audio input '{}': {e} {AUDIO_HINT}", device.name))?;
         Ok(LiveSource {
             description: format!("audio input {index}: {}", device.name),
             messages: receiver,
@@ -265,7 +273,7 @@ impl InputDevices {
     fn find() -> Result<Self, String> {
         let host = cpal::default_host();
         let default_id = host.default_input_device().and_then(|d| d.id().ok());
-        let devices = host.input_devices().map_err(|e| format!("cannot list the audio input devices: {e}"))?;
+        let devices = host.input_devices().map_err(|e| format!("cannot list the audio input devices: {e} {AUDIO_HINT}"))?;
         let list = devices
             .map(|device| {
                 let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| {
@@ -367,9 +375,9 @@ fn build_for_format(
         SampleFormat::I16 => build::<i16>(device, stream_config, channels, sender),
         SampleFormat::U16 => build::<u16>(device, stream_config, channels, sender),
         SampleFormat::I8 => build::<i8>(device, stream_config, channels, sender),
-        other => return Err(format!("the audio input '{name}' uses the sample format {other}, which is not supported")),
+        other => return Err(format!("the audio input '{name}' uses the sample format {other}, which is not supported {AUDIO_HINT}")),
     };
-    result.map_err(|e| format!("cannot open the audio input '{name}': {e}"))
+    result.map_err(|e| format!("cannot open the audio input '{name}': {e} {AUDIO_HINT}"))
 }
 
 /// Builds the input stream for one sample type.
@@ -434,6 +442,32 @@ mod tests {
     }
 
     #[test]
+    fn with_one_input_the_message_says_so_instead_of_a_range() {
+        let error = by_index(1, 5).unwrap_err();
+        assert_eq!(error, "device 5 does not exist: there is only one audio input device, number 0 (see --list-devices)");
+        assert_eq!(by_index(1, 0), Ok(0));
+        assert!(by_index(1, -1).unwrap_err().contains("only one audio input device"));
+    }
+
+    #[test]
+    fn every_error_met_when_opening_the_input_carries_the_hint() {
+        // These need a sound system to produce, so the source is checked instead.
+        // (The needles are put together from pieces so that this test does not find itself.)
+        let source = include_str!("audio.rs");
+        let with_detail = ["{e} ", "{AUDIO_HINT}"].concat();
+        assert_eq!(source.matches(&with_detail).count(), 3, "cannot list, open and start");
+        let format_hint = ["is not supported ", "{AUDIO_HINT}"].concat();
+        assert_eq!(source.matches(&format_hint).count(), 1, "the sample format");
+    }
+
+    #[test]
+    fn the_startup_errors_point_to_the_audio_topic() {
+        assert_eq!(AUDIO_HINT, "(see: navwhisper --guide audio)");
+        assert!(by_index(0, 0).unwrap_err().ends_with(AUDIO_HINT));
+        assert!(choose_device(&[], None, None).unwrap_err().contains("navwhisper --guide audio"));
+    }
+
+    #[test]
     fn a_number_picks_a_position_in_the_list() {
         assert_eq!(choose_device(&devices(), None, Some(&Device::Index(0))), Ok(0));
         assert_eq!(choose_device(&devices(), None, Some(&Device::Index(2))), Ok(2));
@@ -441,7 +475,7 @@ mod tests {
         assert_eq!(error, "device 3 does not exist: the input devices are numbered 0 to 2 (see --list-devices)");
         assert!(choose_device(&devices(), None, Some(&Device::Index(-1))).is_err());
         let error = choose_device(&[], None, Some(&Device::Index(0))).unwrap_err();
-        assert_eq!(error, "device 0 does not exist: there are no audio input devices");
+        assert_eq!(error, "device 0 does not exist: there are no audio input devices (see: navwhisper --guide audio)");
     }
 
     #[test]

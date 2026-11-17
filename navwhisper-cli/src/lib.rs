@@ -6,14 +6,18 @@
 //! (WAV files and live sound-card input), the settings file and the level meter.
 
 pub mod audio;
+pub mod check;
 pub mod config;
 pub mod console;
+pub mod example;
+pub mod guide;
 pub mod level;
 pub mod overrun;
 pub mod lines;
 pub mod pipeline;
 pub mod quality;
 pub mod run;
+pub mod runinfo;
 pub mod source;
 pub mod sqlitelog;
 pub mod textlog;

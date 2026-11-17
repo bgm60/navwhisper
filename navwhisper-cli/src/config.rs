@@ -31,6 +31,11 @@ pub const TONE_SHIFT: f64 = 170.0;
 /// The only sample rate this program implements.
 pub const SUPPORTED_RATE: i64 = 48000;
 
+/// The NAVTEX radio frequencies the program knows, in kHz. The frequency is
+/// only a label (the decoder works on the audio tones), so any other
+/// positive value is accepted too, with a warning.
+pub const KNOWN_FREQUENCIES_KHZ: [f64; 5] = [424.0, 486.0, 490.0, 518.0, 4209.5];
+
 /// Where the audio comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -59,6 +64,9 @@ pub struct Profile {
     pub tones_inverted: bool,
     pub loop_gain: f64,
     pub signal_quality_window: i64,
+    /// The radio frequency in kHz that the logs are labelled with. It does
+    /// not affect decoding.
+    pub frequency_khz: Option<f64>,
 }
 
 impl Default for Profile {
@@ -75,11 +83,33 @@ impl Default for Profile {
             tones_inverted: false,
             loop_gain: 0.05,
             signal_quality_window: 100,
+            frequency_khz: None,
         }
     }
 }
 
 impl Profile {
+    /// The frequency label as it is shown and logged, such as `518 kHz`.
+    pub fn frequency_label(&self) -> Option<String> {
+        self.frequency_khz.map(|f| format!("{} kHz", fmt_g(f)))
+    }
+
+    /// A warning if the frequency is not one of the known NAVTEX ones. It is
+    /// still used as given: occasional and unofficial frequencies are fine.
+    pub fn frequency_warning(&self) -> Option<String> {
+        let f = self.frequency_khz?;
+        if KNOWN_FREQUENCIES_KHZ.iter().any(|&known| (known - f).abs() < 1e-9) {
+            return None;
+        }
+        let known: Vec<String> = KNOWN_FREQUENCIES_KHZ.iter().map(|&k| fmt_g(k)).collect();
+        Some(format!(
+            "frequency = {} kHz is not one of the known NAVTEX frequencies ({} kHz); \
+             it is used as given, only as a label",
+            fmt_g(f),
+            known.join(", ")
+        ))
+    }
+
     /// Audio frequency of the mark (binary 1) tone, in Hz.
     pub fn mark_freq(&self) -> f64 {
         let offset = TONE_SHIFT / 2.0;
@@ -112,6 +142,12 @@ impl Profile {
                 self.sample_rate
             ));
         }
+        if let Some(f) = self.frequency_khz.filter(|f| !f.is_finite() || *f <= 0.0) {
+            return Err(format!(
+                "frequency must be a positive number of kHz (for example 518), got {}",
+                py_float_repr(f)
+            ));
+        }
         let low = self.centre_freq - TONE_SHIFT / 2.0;
         let high = self.centre_freq + TONE_SHIFT / 2.0;
         let nyquist = self.sample_rate as f64 / 2.0;
@@ -134,6 +170,10 @@ impl Profile {
 pub struct Loaded {
     pub profile: Profile,
     pub warnings: Vec<String>,
+    /// The settings the file itself gave a value to (the old name
+    /// `signal_strength_window` counts as `signal_quality_window`), in file
+    /// order. Every other setting has its default.
+    pub set_keys: Vec<String>,
 }
 
 /// What type a setting must have.
@@ -171,6 +211,105 @@ const USED: &[(&str, Kind)] = &[
     ("tones_inverted", Kind::Bool),
     ("loop_gain", Kind::Float),
     ("signal_quality_window", Kind::Int),
+    ("frequency", Kind::Float),
+];
+
+/// How one setting is described in the built-in guide (`--guide settings`).
+/// A test checks that every key in [`USED`] has exactly one entry here, so
+/// the guide cannot miss a setting.
+pub struct SettingDoc {
+    pub key: &'static str,
+    /// The type as a person would say it.
+    pub kind: &'static str,
+    /// The default, worked out from [`Profile::default`] where it is a value.
+    pub default: fn(&Profile) -> String,
+    pub meaning: &'static str,
+}
+
+/// The settings in the order the guide lists them.
+pub const SETTING_DOCS: &[SettingDoc] = &[
+    SettingDoc {
+        key: "mode",
+        kind: "\"live\" or \"file\"",
+        default: |p| format!("\"{}\"", if p.mode == Mode::Live { "live" } else { "file" }),
+        meaning: "Where the audio comes from: \"live\" is a sound input, \"file\" is a WAV recording.",
+    },
+    SettingDoc {
+        key: "wav_file",
+        kind: "text",
+        default: |_| "none".to_string(),
+        meaning: "The recording to decode. Required when mode = \"file\". Only 48000 Hz recordings are \
+                  supported.",
+    },
+    SettingDoc {
+        key: "device",
+        kind: "number or text",
+        default: |_| "none".to_string(),
+        meaning: "Live input: its number in --list-devices, or part of its name (capital letters do not \
+                  matter). If part of a name matches several devices, give more of it. If it is left \
+                  out, the system's default input is used.",
+    },
+    SettingDoc {
+        key: "log_dir",
+        kind: "text",
+        default: |_| "none".to_string(),
+        meaning: "Folder for the text log, made if it is missing. Each run writes one file, named \
+                  navtex_YYYYMMDD_HHMMSSZ.txt after the UTC start time.",
+    },
+    SettingDoc {
+        key: "db_file",
+        kind: "text",
+        default: |_| "none".to_string(),
+        meaning: "SQLite database that every decoded line is stored in. An existing database is added to. \
+                  Use a local disk, not a network drive, and keep one database per frequency.",
+    },
+    SettingDoc {
+        key: "quiet",
+        kind: "true or false",
+        default: |p| p.quiet.to_string(),
+        meaning: "Print nothing on the console. It needs log_dir or db_file, otherwise there would be no \
+                  output at all. Errors and warnings are still shown.",
+    },
+    SettingDoc {
+        key: "frequency",
+        kind: "number",
+        default: |_| "none".to_string(),
+        meaning: "The radio frequency in kHz, for example 518. It is only a label for the logs; nothing is \
+                  tuned. 424, 486, 490, 518 and 4209.5 are the known NAVTEX frequencies, and any other \
+                  positive number is accepted with a warning.",
+    },
+    SettingDoc {
+        key: "centre_freq",
+        kind: "number",
+        default: |p| py_float_repr(p.centre_freq),
+        meaning: "Hz, the midpoint of the two tones. They are always 170 Hz apart, so the mark tone is centre + 85 \
+                  and the space tone is centre - 85.",
+    },
+    SettingDoc {
+        key: "tones_inverted",
+        kind: "true or false",
+        default: |p| p.tones_inverted.to_string(),
+        meaning: "Set to true if the mark tone is the lower one, for a receiver whose audio is the other way \
+                  up.",
+    },
+    SettingDoc {
+        key: "loop_gain",
+        kind: "number",
+        default: |p| py_float_repr(p.loop_gain),
+        meaning: "Gain of the bit-clock loop. Leave it alone unless you know you need to change it.",
+    },
+    SettingDoc {
+        key: "signal_quality_window",
+        kind: "number",
+        default: |p| p.signal_quality_window.to_string(),
+        meaning: "How many bit decisions are averaged for the 00-99 signal quality reading.",
+    },
+    SettingDoc {
+        key: "sample_rate",
+        kind: "number",
+        default: |p| p.sample_rate.to_string(),
+        meaning: "Only 48000 is supported. Any other value is an error.",
+    },
 ];
 
 /// The old name of `signal_quality_window`.
@@ -215,7 +354,7 @@ enum Checked {
 pub fn load_profile(config_path: &str, profile_name: &str) -> Result<Loaded, String> {
     let path = Path::new(config_path);
     if !path.is_file() {
-        return Err(format!("config file not found: {config_path}"));
+        return Err(not_found_message(config_path));
     }
     let text = std::fs::read_to_string(path)
         .map_err(|e| format!("could not read {config_path}: {e}"))?;
@@ -226,7 +365,7 @@ pub fn load_profile(config_path: &str, profile_name: &str) -> Result<Loaded, Str
 pub fn parse_profile(text: &str, config_path: &str, profile_name: &str) -> Result<Loaded, String> {
     let data: toml::Table = text
         .parse()
-        .map_err(|e: toml::de::Error| format!("could not parse {config_path}: {}", e.to_string().trim_end()))?;
+        .map_err(|e: toml::de::Error| parse_error_message(config_path, &e.to_string()))?;
 
     let Some(section) = data.get(profile_name) else {
         let mut names: Vec<&str> = data.keys().map(String::as_str).collect();
@@ -243,6 +382,7 @@ pub fn parse_profile(text: &str, config_path: &str, profile_name: &str) -> Resul
 
     let mut profile = Profile::default();
     let mut warnings = Vec::new();
+    let mut set_keys: Vec<String> = Vec::new();
     // The ignored settings whose values are refused when they ask for
     // something this program cannot do. Checked after the shared validation,
     // so that the shared mistakes are reported first.
@@ -267,13 +407,10 @@ pub fn parse_profile(text: &str, config_path: &str, profile_name: &str) -> Resul
         } else if let Some(&(_, kind, _)) = ignored {
             kind
         } else {
-            return Err(format!(
-                "[{profile_name}] has unrecognized key {}. Valid keys: {}",
-                py_str_repr(key),
-                valid_keys().join(", ")
-            ));
+            return Err(unrecognized_key_message(profile_name, key));
         };
         let value = check_type(key, kind, raw)?;
+        set_keys.push(if key == OLD_WINDOW_KEY { "signal_quality_window".to_string() } else { key.clone() });
 
         match (key.as_str(), value) {
             ("mode", Checked::Str(s)) => {
@@ -293,6 +430,7 @@ pub fn parse_profile(text: &str, config_path: &str, profile_name: &str) -> Resul
             ("centre_freq", Checked::Float(f)) => profile.centre_freq = f,
             ("tones_inverted", Checked::Bool(b)) => profile.tones_inverted = b,
             ("loop_gain", Checked::Float(f)) => profile.loop_gain = f,
+            ("frequency", Checked::Float(f)) => profile.frequency_khz = Some(f),
             ("signal_quality_window", Checked::Int(i)) => {
                 new_window_key = true;
                 profile.signal_quality_window = i;
@@ -343,7 +481,91 @@ pub fn parse_profile(text: &str, config_path: &str, profile_name: &str) -> Resul
         let key = if old_window_key { OLD_WINDOW_KEY } else { "signal_quality_window" };
         return Err(format!("{key} must be at least 1, got {}", profile.signal_quality_window));
     }
-    Ok(Loaded { profile, warnings })
+    Ok(Loaded { profile, warnings, set_keys })
+}
+
+/// What to say when the settings file is not there: how to make one.
+fn not_found_message(config_path: &str) -> String {
+    let name = if config_path == crate::example::DEFAULT_NAME {
+        String::new()
+    } else if config_path.contains(char::is_whitespace) {
+        format!(" \"{config_path}\"")
+    } else {
+        format!(" {config_path}")
+    };
+    format!(
+        "config file not found: {config_path}. To make an example settings file, \
+         run: navwhisper --write-example-config{name}"
+    )
+}
+
+/// What to say about a settings file that is not valid TOML: the parser's
+/// own message, then a hint for the two mistakes newcomers make most, then
+/// where to read about the settings.
+fn parse_error_message(config_path: &str, detail: &str) -> String {
+    let mut message = format!("could not parse {config_path}: {}", detail.trim_end());
+    if detail.contains("escape") {
+        message.push_str(
+            "\n\nHint: in a double-quoted text a backslash starts an escape, so write \
+             Windows paths in single quotes, like this: log_dir = 'C:\\logs'",
+        );
+    } else if detail.contains("must be quoted") || detail.contains("invalid boolean") {
+        message.push_str(
+            "\n\nHint: text values go in quotes, for example mode = \"live\" or \
+             device = \"USB Audio\" (numbers and true or false do not).",
+        );
+    }
+    message.push_str("\nSee: navwhisper --guide settings");
+    message
+}
+
+/// What to say about a setting that is not one of the known ones: the
+/// likeliest intended setting when one is close, otherwise all the valid ones.
+fn unrecognized_key_message(profile_name: &str, key: &str) -> String {
+    let found = py_str_repr(key);
+    match closest_key(key) {
+        Some(near) => format!(
+            "[{profile_name}] has unrecognized key {found}. Did you mean {}? \
+             (navwhisper --guide settings describes the settings)",
+            py_str_repr(near)
+        ),
+        None => format!(
+            "[{profile_name}] has unrecognized key {found}. Valid keys: {}. \
+             For the main settings, see: navwhisper --guide settings",
+            valid_keys().join(", ")
+        ),
+    }
+}
+
+/// The setting nearest to `key` (ignoring capital letters), if one is near
+/// enough to be a typing slip: one letter out for a short key, two for a
+/// longer one. Only settings that do something are suggested: the accepted
+/// but ignored ones, and the old name of `signal_quality_window`, are not.
+fn closest_key(key: &str) -> Option<&'static str> {
+    let typed = key.to_lowercase();
+    let limit = if typed.chars().count() <= 4 { 1 } else { 2 };
+    SETTING_DOCS
+        .iter()
+        .map(|doc| (edit_distance(&typed, doc.key), doc.key))
+        .filter(|&(distance, _)| distance <= limit)
+        .min()
+        .map(|(_, key)| key)
+}
+
+/// The number of single-letter changes (insert, delete, replace) that turn
+/// `a` into `b`.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut current = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let replace = previous[j] + usize::from(ca != *cb);
+            current.push(replace.min(previous[j + 1] + 1).min(current[j] + 1));
+        }
+        previous = current;
+    }
+    previous[b.len()]
 }
 
 /// Every key a profile may contain, sorted, as Python lists them.
@@ -708,11 +930,73 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_key_lists_the_valid_ones() {
-        let message = err("[p]\nsync_windo = 5\n");
-        assert!(message.starts_with("[p] has unrecognized key 'sync_windo'. Valid keys: centre_freq, char_acquire_threshold, "));
+    fn an_unknown_key_that_is_nowhere_near_lists_the_valid_ones() {
+        let message = err("[p]\nbandwidth = 5\n");
+        assert!(message.starts_with("[p] has unrecognized key 'bandwidth'. Valid keys: centre_freq, char_acquire_threshold, "));
         assert!(message.contains("signal_quality_window"));
         assert!(message.contains("signal_strength_window"));
+        assert!(message.ends_with("For the main settings, see: navwhisper --guide settings"), "{message}");
+    }
+
+    #[test]
+    fn a_mistyped_key_gets_a_suggestion_instead_of_the_list() {
+        for (typed, meant) in [
+            ("devise", "device"),
+            ("Device", "device"),
+            ("qiuet", "quiet"),
+            ("centre_freq_", "centre_freq"),
+            ("frequncy", "frequency"),
+            ("loop_gane", "loop_gain"),
+            ("log_dirr", "log_dir"),
+            ("db_fil", "db_file"),
+            ("sample_rte", "sample_rate"),
+            ("tones_inverte", "tones_inverted"),
+            ("signal_quality_windw", "signal_quality_window"),
+        ] {
+            let message = err(&format!("[p]\n{typed} = 5\n"));
+            assert_eq!(
+                message,
+                format!(
+                    "[p] has unrecognized key '{typed}'. Did you mean '{meant}'? \
+                     (navwhisper --guide settings describes the settings)"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_short_key_must_be_nearer_than_a_long_one_before_it_is_suggested() {
+        // Two letters out of a 3-letter key is not a slip.
+        assert_eq!(closest_key("dbx"), None);
+        assert_eq!(closest_key("modes"), Some("mode"));
+        assert_eq!(closest_key("zzzzzz"), None);
+        assert_eq!(closest_key(""), None);
+    }
+
+    #[test]
+    fn only_settings_that_do_something_are_suggested() {
+        // Every setting the guide describes is its own nearest setting.
+        for doc in SETTING_DOCS {
+            assert_eq!(closest_key(doc.key), Some(doc.key));
+        }
+        // A slip near a key that is accepted but ignored is not sent there.
+        for ignored in ["sync_windo", "oversampl", "engin", "lock_windo", "weak_signal_loc"] {
+            let message = err(&format!("[p]\n{ignored} = 5\n"));
+            assert!(message.contains("Valid keys: ") && !message.contains("Did you mean"), "{ignored}: {message}");
+        }
+        // And the old name of a setting is not suggested in place of the new one.
+        assert_eq!(closest_key("signal_strength_windw"), None);
+    }
+
+    #[test]
+    fn edit_distance_counts_single_letter_changes() {
+        assert_eq!(edit_distance("", ""), 0);
+        assert_eq!(edit_distance("abc", "abc"), 0);
+        assert_eq!(edit_distance("abc", ""), 3);
+        assert_eq!(edit_distance("", "abc"), 3);
+        assert_eq!(edit_distance("devise", "device"), 1);
+        assert_eq!(edit_distance("qiuet", "quiet"), 2);
+        assert_eq!(edit_distance("kitten", "sitting"), 3);
     }
 
     #[test]
@@ -723,12 +1007,48 @@ mod tests {
         let dir = TempDir::new();
         let missing = dir.path().join("nothing.toml");
         let missing = missing.to_str().unwrap();
-        assert_eq!(load_profile(missing, "p").unwrap_err(), format!("config file not found: {missing}"));
+        assert_eq!(
+            load_profile(missing, "p").unwrap_err(),
+            format!("config file not found: {missing}. To make an example settings file, run: navwhisper --write-example-config {missing}")
+        );
 
         let file = dir.path().join("c.toml");
         std::fs::write(&file, "[p]\nmode = \"file\"\nwav_file = \"a.wav\"\n").unwrap();
         let loaded = load_profile(file.to_str().unwrap(), "p").unwrap();
         assert_eq!(loaded.profile.wav_file.as_deref(), Some("a.wav"));
+    }
+
+    #[test]
+    fn a_missing_settings_file_says_how_to_make_one() {
+        assert_eq!(
+            not_found_message("navtex.toml"),
+            "config file not found: navtex.toml. To make an example settings file, run: navwhisper --write-example-config"
+        );
+        assert!(not_found_message("my.toml").ends_with("run: navwhisper --write-example-config my.toml"));
+        assert!(not_found_message("my file.toml").ends_with("run: navwhisper --write-example-config \"my file.toml\""));
+    }
+
+    #[test]
+    fn a_settings_file_that_is_not_valid_toml_gets_a_hint_for_the_common_slips() {
+        let backslash = err("[p]\nlog_dir = \"C:\\logs\"\n".replace("\\\\", "\\").as_str());
+        assert!(backslash.starts_with("could not parse cfg.toml: "), "{backslash}");
+        assert!(backslash.contains("Hint: in a double-quoted text a backslash starts an escape"), "{backslash}");
+        assert!(backslash.contains("log_dir = 'C:\\logs'"), "{backslash}");
+        assert!(backslash.ends_with("See: navwhisper --guide settings"), "{backslash}");
+
+        // Text that starts with t or f is taken for a boolean, so it gets a different parser message.
+        for slip in ["mode = live", "mode = file", "device = USB Audio", "device = front mic"] {
+            let unquoted = err(&format!("[p]\n{slip}\n"));
+            assert!(unquoted.contains("Hint: text values go in quotes"), "{slip}: {unquoted}");
+            assert!(!unquoted.contains("backslash"), "{slip}: {unquoted}");
+        }
+        // The examples the hints give are themselves valid.
+        assert!(load("[p]\nmode = \"file\"\nwav_file = \"a.wav\"\nlog_dir = 'C:\\logs'\ndevice = \"USB Audio\"\n").is_ok());
+
+        // Any other slip gets no hint, but still the pointer.
+        let other = err("[p\nmode = ");
+        assert!(!other.contains("Hint:"), "{other}");
+        assert!(other.ends_with("See: navwhisper --guide settings"), "{other}");
     }
 
     #[test]
@@ -766,5 +1086,77 @@ mod tests {
         assert!(inverted.tones_inverted && inverted.device == Some(Device::Name("USB Audio".into())));
         let recording = parse_profile(&text, "x", "recording").unwrap().profile;
         assert!(recording.quiet && recording.mode == Mode::File);
+    }
+
+    // --- The frequency label ----------------------------------------------
+
+    #[test]
+    fn the_frequency_is_a_label_that_defaults_to_none() {
+        assert_eq!(load("[p]\n").unwrap().profile.frequency_khz, None);
+        assert_eq!(load("[p]\n").unwrap().profile.frequency_label(), None);
+        for (text, want) in [("518", 518.0), ("490.0", 490.0), ("4209.5", 4209.5), ("4228", 4228.0)] {
+            let p = load(&format!("[p]\nfrequency = {text}\n")).unwrap().profile;
+            assert_eq!(p.frequency_khz, Some(want), "{text}");
+        }
+        // The label never changes the tones.
+        let p = load("[p]\nfrequency = 4209.5\n").unwrap().profile;
+        assert_eq!((p.mark_freq(), p.space_freq()), (1785.0, 1615.0));
+    }
+
+    #[test]
+    fn the_frequency_label_reads_naturally() {
+        let label = |f: f64| Profile { frequency_khz: Some(f), ..Profile::default() }.frequency_label().unwrap();
+        assert_eq!(label(518.0), "518 kHz");
+        assert_eq!(label(4209.5), "4209.5 kHz");
+        assert_eq!(label(424.0), "424 kHz");
+    }
+
+    #[test]
+    fn a_frequency_that_is_not_a_positive_number_is_refused() {
+        assert_eq!(
+            err("[p]\nfrequency = 0\n"),
+            "frequency must be a positive number of kHz (for example 518), got 0.0"
+        );
+        assert!(err("[p]\nfrequency = -490\n").starts_with("frequency must be a positive number of kHz"));
+        assert!(err("[p]\nfrequency = nan\n").starts_with("frequency must be a positive number of kHz"));
+        assert!(err("[p]\nfrequency = inf\n").starts_with("frequency must be a positive number of kHz"));
+        assert_eq!(err("[p]\nfrequency = \"518\"\n"), "frequency: expected float, got str ('518')");
+        assert_eq!(err("[p]\nfrequency = true\n"), "frequency: expected float, got bool (True)");
+        // The same check applies when the command line sets it afterwards.
+        let p = Profile { frequency_khz: Some(-1.0), ..Profile::default() };
+        assert!(p.validate().unwrap_err().starts_with("frequency must be a positive number"));
+    }
+
+    #[test]
+    fn an_unlisted_frequency_gives_a_warning_but_is_used() {
+        for known in [424.0, 486.0, 490.0, 518.0, 4209.5] {
+            let p = Profile { frequency_khz: Some(known), ..Profile::default() };
+            assert_eq!(p.frequency_warning(), None, "{known}");
+        }
+        assert_eq!(Profile::default().frequency_warning(), None);
+        let p = Profile { frequency_khz: Some(4228.0), ..Profile::default() };
+        assert!(p.validate().is_ok());
+        let warning = p.frequency_warning().unwrap();
+        assert!(warning.contains("4228 kHz"), "{warning}");
+        assert!(warning.contains("424, 486, 490, 518, 4209.5 kHz"), "{warning}");
+    }
+
+    #[test]
+    fn frequency_is_one_of_the_valid_keys() {
+        assert!(valid_keys().contains(&"frequency"));
+        assert!(err("[p]\nfreq = 5\n").contains("frequency"));
+    }
+
+    #[test]
+    fn the_guide_documents_every_setting_once_and_only_those() {
+        let mut documented: Vec<&str> = SETTING_DOCS.iter().map(|d| d.key).collect();
+        let mut used: Vec<&str> = USED.iter().map(|&(k, _)| k).collect();
+        documented.sort_unstable();
+        used.sort_unstable();
+        assert_eq!(documented, used);
+        let defaults = Profile::default();
+        let shown: Vec<String> = SETTING_DOCS.iter().map(|d| (d.default)(&defaults)).collect();
+        assert!(shown.contains(&"1700.0".to_string()) && shown.contains(&"0.05".to_string()));
+        assert!(shown.contains(&"48000".to_string()) && shown.contains(&"\"live\"".to_string()));
     }
 }

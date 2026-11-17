@@ -7,12 +7,16 @@
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser};
 use navwhisper_cli::audio::{self, LiveSource};
+use navwhisper_cli::check;
 use navwhisper_cli::config::{self, Mode, Profile};
 use navwhisper_cli::console::ConsoleSink;
+use navwhisper_cli::example;
+use navwhisper_cli::guide;
 use navwhisper_cli::level::run_level;
 use navwhisper_cli::lines::{LineAssembler, LineSink};
 use navwhisper_cli::pipeline::Pipeline;
 use navwhisper_cli::run::run;
+use navwhisper_cli::runinfo::{self, RunInfo};
 use navwhisper_cli::source::AudioSource;
 use navwhisper_cli::sqlitelog::SqliteLogSink;
 use navwhisper_cli::textlog::TextLogSink;
@@ -23,98 +27,181 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::SystemTime;
 
 const AFTER_HELP: &str = "\
-Settings come from a named profile in a TOML file (the same file the Python
-program uses). Options given here override the profile.
+Getting started:
+  navwhisper --write-example-config   write navtex.toml, the settings file
+  navwhisper --list-devices           find the number of your sound input
+  navwhisper live --check-config      check the settings and what they need
+  navwhisper live --level             watch the input level (nothing logged)
+  navwhisper live                     decode and log
+
+More examples:
+  navwhisper --wav recording.wav      decode a recording to the console
+  navwhisper live --frequency 490     label this run's logs 490 kHz
+  navwhisper --guide                  list the help topics
+
+Settings come from a named profile (a [section]) in a TOML file. Options
+given here override the profile.
 
 Exit status: 0 on success; 1 if the audio or an output could not be read or
 written (a recording that ends early is decoded as far as it goes, then
 reported) or the audio input fails; 2 for a mistake on the command line or in
 the settings. Ctrl+C stops decoding cleanly (exit status 0).";
 
+/// Shown straight after the one-line description, above the usage line, so that
+/// it is the first thing a newcomer reads.
+const BEFORE_HELP: &str = "\
+New here? Run `navwhisper --guide start` for a step-by-step introduction, or
+`navwhisper --guide` for the list of help topics.";
+
 /// Decodes NAVTEX (SITOR-B, 100 baud FSK) transmissions.
 #[derive(Parser)]
-#[command(name = "navwhisper", version, after_help = AFTER_HELP)]
+#[command(name = "navwhisper", version, before_help = BEFORE_HELP, after_help = AFTER_HELP)]
 struct Cli {
     /// Name of the profile (a [section]) to use from the settings file
     profile: Option<String>,
 
     /// The settings file
-    #[arg(long, value_name = "PATH", default_value = "navtex.toml")]
+    #[arg(long, value_name = "PATH", default_value = "navtex.toml", help_heading = "Settings")]
     config: String,
 
-    /// Decode this 48000 Hz WAV recording (sets mode = "file"); with no
-    /// profile, the built-in defaults are used
-    #[arg(long, value_name = "FILE")]
+    /// Decode a 48000 Hz WAV recording instead of live audio
+    #[arg(long, value_name = "FILE", help_heading = "Settings")]
     wav: Option<String>,
 
-    /// Print no status messages and no decoded text (needs log_dir or
-    /// db_file); errors and warnings are still shown
-    #[arg(short, long, conflicts_with = "no_quiet")]
+    /// Label the logs with the radio frequency in kHz, for example 518 (a
+    /// label only: nothing is tuned)
+    #[arg(long, value_name = "KHZ", help_heading = "Settings")]
+    frequency: Option<f64>,
+
+    /// Print nothing on the console (needs log_dir or db_file)
+    #[arg(short, long, conflicts_with = "no_quiet", help_heading = "Output")]
     quiet: bool,
 
-    /// Print status messages and text, even if the profile says quiet = true
-    #[arg(long)]
+    /// Print on the console even if the profile says quiet = true
+    #[arg(long, help_heading = "Output")]
     no_quiet: bool,
 
-    /// List the audio input devices (their numbers are what `device = N` means) and exit
-    #[arg(long)]
+    /// Write an example settings file (default navtex.toml); never replaces
+    /// a file
+    #[arg(long, value_name = "FILE", num_args = 0..=1, default_missing_value = example::DEFAULT_NAME, help_heading = "Setup and checks")]
+    write_example_config: Option<String>,
+
+    /// List the audio inputs; their numbers are what device = N means
+    #[arg(long, help_heading = "Setup and checks")]
     list_devices: bool,
 
-    /// Show an input-level meter and the signal quality instead of decoding to the
-    /// console; nothing is logged. Use it to check the device and its level
-    #[arg(long)]
+    /// Show the settings in use and check what they need; changes nothing
+    #[arg(long, conflicts_with = "level", help_heading = "Setup and checks")]
+    check_config: bool,
+
+    /// Show an input-level meter instead of decoding; nothing is logged
+    #[arg(long, help_heading = "Setup and checks")]
     level: bool,
+
+    /// Show the built-in guide: no topic lists them (try --guide start)
+    #[arg(long, value_name = "TOPIC", num_args = 0..=1, default_missing_value = "", help_heading = "Setup and checks")]
+    guide: Option<String>,
 }
 
-/// Reports a mistake in the arguments or settings the way clap does and
-/// exits with status 2.
-fn usage_error(message: impl std::fmt::Display) -> ! {
-    Cli::command().error(ErrorKind::ValueValidation, message).exit()
+/// Reports a mistake in the settings (or an option that cannot be used as
+/// asked) and exits with status 2. It is one plain line: the usage text that
+/// clap adds to a command-line mistake is no help with a settings file.
+fn settings_error(message: impl std::fmt::Display) -> ! {
+    eprintln!("error: {message}");
+    std::process::exit(2)
+}
+
+/// The settings to use, and where they came from.
+struct Resolved {
+    profile: Profile,
+    /// Warnings found while loading the profile. Printed at once on a normal
+    /// run; `--check-config` keeps them for its report.
+    warnings: Vec<String>,
+    /// The settings the file gave a value to.
+    set_keys: Vec<String>,
+    /// The settings the command line changed.
+    overridden: Vec<&'static str>,
 }
 
 /// The settings to use: profile first, then the command-line options on top.
-fn resolve(cli: &Cli) -> Profile {
+fn resolve(cli: &Cli) -> Resolved {
+    let mut warnings = Vec::new();
+    let mut set_keys = Vec::new();
+    // A warning is shown as soon as it is found, except for --check-config,
+    // which gathers them into its report.
+    let warn = |text: String, warnings: &mut Vec<String>| {
+        if cli.check_config {
+            warnings.push(text);
+        } else {
+            eprintln!("warning: {text}");
+        }
+    };
     let mut profile = match &cli.profile {
         Some(name) => match config::load_profile(&cli.config, name) {
             Ok(loaded) => {
-                for warning in &loaded.warnings {
-                    eprintln!("warning: {warning}");
+                for text in loaded.warnings {
+                    warn(text, &mut warnings);
                 }
+                set_keys = loaded.set_keys;
                 loaded.profile
             }
-            Err(error) => usage_error(error),
+            Err(error) => settings_error(error),
         },
         None if cli.wav.is_some() => Profile::default(),
         None => Cli::command()
-            .error(ErrorKind::MissingRequiredArgument, "give a profile name, or --wav FILE")
+            .error(ErrorKind::MissingRequiredArgument, "give a profile name, or --wav FILE. New here? Run: navwhisper --guide start")
             .exit(),
     };
+    let mut overridden = Vec::new();
     if let Some(path) = &cli.wav {
         profile.mode = Mode::File;
         profile.wav_file = Some(path.clone());
+        overridden.extend(["mode", "wav_file"]);
+    }
+    if let Some(frequency) = cli.frequency {
+        profile.frequency_khz = Some(frequency);
+        overridden.push("frequency");
     }
     if cli.quiet {
         profile.quiet = true;
+        overridden.push("quiet");
     }
     if cli.no_quiet {
         profile.quiet = false;
+        overridden.push("quiet");
     }
     if let Err(error) = profile.validate() {
-        usage_error(error);
+        settings_error(error);
     }
-    profile
+    // --check-config reports this one itself, from the profile.
+    let unlisted_frequency = if cli.check_config { None } else { profile.frequency_warning() };
+    if let Some(text) = unlisted_frequency {
+        warn(text, &mut warnings);
+    }
+    Resolved { profile, warnings, set_keys, overridden }
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if let Some(topic) = &cli.guide {
+        return show_guide(topic);
+    }
+    if let Some(path) = &cli.write_example_config {
+        return write_example_config(path);
+    }
     if cli.list_devices {
         return list_devices();
     }
-    let profile = resolve(&cli);
+    let resolved = resolve(&cli);
+    if cli.check_config {
+        return check_config(&cli, &resolved);
+    }
+    let profile = resolved.profile;
     if cli.level && profile.quiet {
-        usage_error("--level draws the meter on the console, so it cannot be used with quiet");
+        settings_error("--level draws the meter on the console, so it cannot be used with quiet");
     }
     let quiet = profile.quiet;
     let say = |message: &str| {
@@ -135,6 +222,10 @@ fn main() -> ExitCode {
     });
     if let Err(error) = handler {
         eprintln!("warning: Ctrl+C will not stop the program cleanly: {error}");
+    }
+
+    if let Some(label) = profile.frequency_label() {
+        say(&format!("Frequency: {label}"));
     }
 
     let rate = FrontEndConfig::default().sample_rate;
@@ -220,12 +311,65 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// `--write-example-config [FILE]`: writes the example settings file.
+fn write_example_config(path: &str) -> ExitCode {
+    if let Err(error) = example::write(path) {
+        eprintln!("error: {error}");
+        return ExitCode::from(1);
+    }
+    let config = if path == example::DEFAULT_NAME {
+        String::new()
+    } else if path.contains(char::is_whitespace) {
+        format!(" --config \"{path}\"")
+    } else {
+        format!(" --config {path}")
+    };
+    println!("Wrote the example settings to {path}.");
+    println!("Edit it to suit you (navwhisper --guide settings explains every line), then try:");
+    println!("  navwhisper --list-devices");
+    println!("  navwhisper live{config} --check-config");
+    println!("  navwhisper live{config} --level");
+    ExitCode::SUCCESS
+}
+
+/// `--check-config`: shows the settings in use and checks what they need.
+fn check_config(cli: &Cli, resolved: &Resolved) -> ExitCode {
+    let profile = &resolved.profile;
+    let devices = (profile.mode == Mode::Live).then(|| audio::list_devices(FrontEndConfig::default().sample_rate));
+    let source = cli.profile.as_deref().map(|name| (name, cli.config.as_str()));
+    let report = check::report(&check::Inputs {
+        profile,
+        source,
+        set_keys: &resolved.set_keys,
+        overridden: &resolved.overridden,
+        warnings: &resolved.warnings,
+        devices,
+    });
+    print!("{}", report.text);
+    if report.problems > 0 { ExitCode::from(1) } else { ExitCode::SUCCESS }
+}
+
+/// `--guide [TOPIC]`: prints the topic list, or one topic.
+fn show_guide(topic: &str) -> ExitCode {
+    let text = if topic.is_empty() { Ok(guide::list()) } else { guide::text(topic) };
+    match text {
+        Ok(text) => {
+            print!("{text}");
+            if !text.ends_with('\n') {
+                println!();
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => settings_error(error),
+    }
+}
+
 /// `--list-devices`: prints the input devices, numbered as `device = N` counts them.
 fn list_devices() -> ExitCode {
     let rate = FrontEndConfig::default().sample_rate;
     match audio::list_devices(rate) {
         Ok(devices) if devices.is_empty() => {
-            eprintln!("error: no audio input devices found ({})", audio::host_name());
+            eprintln!("error: no audio input devices found ({}) {}", audio::host_name(), audio::AUDIO_HINT);
             ExitCode::from(1)
         }
         Ok(devices) => {
@@ -259,13 +403,29 @@ fn open_logs(
     say: &dyn Fn(&str),
 ) -> Result<(), String> {
     if let Some(dir) = profile.log_dir.as_deref().filter(|s| !s.is_empty()) {
-        let log = TextLogSink::create(Path::new(dir), source).map_err(|e| format!("{dir}: {e}"))?;
+        let frequency = profile.frequency_label();
+        let log = TextLogSink::create(Path::new(dir), source, frequency.as_deref()).map_err(|e| format!("{dir}: {e}"))?;
         say(&format!("Logging decoded text to: {}", log.path().display()));
         sinks.push(Box::new(log));
     }
     if let Some(file) = profile.db_file.as_deref().filter(|s| !s.is_empty()) {
         let db = SqliteLogSink::create(Path::new(file))?;
         say(&format!("Logging decoded lines to database: {}", db.path().display()));
+        // Note the run in the database; a mistake here must not stop the logging.
+        let run = RunInfo {
+            started: SystemTime::now(),
+            frequency_khz: profile.frequency_khz,
+            centre_freq_hz: profile.centre_freq,
+            tones_inverted: profile.tones_inverted,
+        };
+        match runinfo::record_run(db.path(), &run, &|f| format!("{} kHz", config::fmt_g(f))) {
+            Ok(warnings) => {
+                for warning in warnings {
+                    eprintln!("warning: {warning}");
+                }
+            }
+            Err(error) => eprintln!("warning: could not record this run in the database: {error}"),
+        }
         sinks.push(Box::new(db));
     }
     Ok(())

@@ -35,14 +35,24 @@ and Ubuntu, `alsa-lib-devel` on Fedora).
 ## Quick start
 
 ```
+navwhisper --write-example-config           # write a settings file, navtex.toml
 navwhisper --list-devices                   # the audio inputs, numbered
 navwhisper --wav recording.wav              # decode a recording to the console
 navwhisper live --config navtex.toml        # decode live, using the profile "live"
+navwhisper live --check-config              # check the profile and what it needs
 navwhisper live --config navtex.toml --level   # check the input level first
 ```
 
-`navtex.example.toml` is a ready-made settings file: copy it to `navtex.toml`
-and edit it. Ctrl+C stops decoding cleanly: the current line is ended, the
+New to NavWhisper? `navwhisper --guide start` is a step-by-step introduction
+that needs nothing but the program, and `navwhisper --guide settings` describes
+every setting and option. `navwhisper --guide` lists all the topics.
+
+`navwhisper --write-example-config` writes the ready-made example settings
+(the same as `navtex.example.toml` in this repository) to `navtex.toml`, or to a
+file name you give it; it never replaces an existing file. Edit the file, then
+`navwhisper live --check-config` shows the settings the profile `live` resolves
+to and checks that what they need is there, without opening the audio or
+writing anything. Ctrl+C stops decoding cleanly: the current line is ended, the
 logs are closed and the program exits with status 0. It prints `Stopped by
 user.`, on the console normally and on the error stream in quiet mode.
 
@@ -59,6 +69,10 @@ navwhisper [OPTIONS] [PROFILE]
 | `--wav FILE` | Decode this recording. It sets `mode = "file"`; with no profile, the defaults are used. |
 | `-q`, `--quiet` | No status messages and no decoded text on the console. Needs `log_dir` or `db_file`. Errors and warnings are still shown. |
 | `--no-quiet` | Show messages and text even if the profile says `quiet = true`. |
+| `--frequency KHZ` | Label the logs with the radio frequency in kHz (for example `518`). It does not tune anything. See "Frequency label" below. |
+| `--guide [TOPIC]` | Show the built-in guide: with no topic, the list of topics; with one, that topic (try `--guide start`). Needs no settings file. |
+| `--write-example-config [FILE]` | Write the example settings file, `navtex.toml` if no name is given, and exit. An existing file is never replaced (exit status 1). |
+| `--check-config` | Show the settings the profile resolves to, each marked `(default)` or `(command line)` where it did not come from the file, and check that what they need is there: the recording can be read, the sound input exists and can record at 48000 Hz, the log folder and the database are usable, and the database was last used for the same frequency label. Then exit: status 0 if there are no problems (warnings are allowed), 1 if there is a problem. Nothing is opened for audio and nothing is written or changed. Not allowed with `--level`. |
 | `--list-devices` | List the audio input devices and exit. |
 | `--level` | Show a live input-level meter and the signal quality instead of the text; nothing is logged. Works with live audio or `--wav`. Not allowed with quiet. |
 | `-h`, `--help`, `-V`, `--version` | Help and version. |
@@ -85,6 +99,7 @@ the easiest way to write a Windows path.
 | `db_file` | text | none | SQLite database for the decoded lines. |
 | `quiet` | true/false | false | As `--quiet`. |
 | `sample_rate` | number | 48000 | Only 48000 is supported. |
+| `frequency` | number | none | The radio frequency in kHz, used only as a label (see "Frequency label"). 424, 486, 490, 518 and 4209.5 are the known NAVTEX frequencies; any other positive number is accepted with a warning. |
 | `centre_freq` | number | 1700.0 | Hz, the midpoint of the mark and space tones. They are always 170 Hz apart, so mark = centre + 85 and space = centre - 85. |
 | `tones_inverted` | true/false | false | True if the mark tone is the lower one. |
 | `loop_gain` | number | 0.05 | Gain of the bit-clock loop. |
@@ -159,6 +174,25 @@ old column name) and `text_output`, with an index on the timestamp. Lines with
 no text are not stored. The database is opened in WAL mode with a ten-second
 busy timeout; an existing database is appended to. If the connection fails it
 is reopened once, then database logging is switched off with a warning.
+
+**Frequency label.** The decoder works on the audio tones and does not know
+which radio frequency they came from, so the frequency is only a label that you
+supply, with `frequency = 518` in a profile or `--frequency 518` on the command
+line (the command line wins). It is shown as `Frequency: 518 kHz` when decoding
+starts, written to the text log header as `# Frequency: 518 kHz`, and recorded
+in the database (below). With no label nothing is shown or written in those
+places. A frequency other than 424, 486, 490, 518 or 4209.5 kHz gives a warning
+but is used as given.
+
+**Run information.** Each time the program starts logging to a database it adds
+a row to a second table, `run_info`, with the time the run started
+(`started_utc`, UTC), the label (`frequency_khz`, NULL if the run had none), the
+audio `centre_freq_hz`, `tones_inverted` (0 or 1) and the `program_version`.
+The `navtex_log` table is not changed, and an existing database gains
+`run_info` on its next run. Keep one database per frequency: if a run's label
+differs from the one the database was last used for (or the run has no label
+though the database was labelled before), a warning is shown, even in quiet
+mode, before any lines are added. The run still goes ahead.
 
 **Signal quality** is the average confidence of the last 100 bit decisions
 (`signal_quality_window`), scaled so that an average of 0.50 or less reads 00

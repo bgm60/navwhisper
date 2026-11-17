@@ -86,7 +86,7 @@ fn help_succeeds_and_describes_the_options() {
         assert!(output.status.success());
         let text = stdout(&output);
         for want in [
-            "Usage: navwhisper", "--wav <FILE>", "--config <PATH>", "--quiet", "--no-quiet", "--list-devices", "--level",
+            "Usage: navwhisper", "--wav <FILE>", "--config <PATH>", "--quiet", "--no-quiet", "--frequency <KHZ>", "--guide", "--list-devices", "--level",
             "Exit status", "Ctrl+C",
         ] {
             assert!(text.contains(want), "{flag}: missing {want:?} in\n{text}");
@@ -540,4 +540,872 @@ fn ctrl_c_in_quiet_mode_says_stopped_by_user_on_stderr_only() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(stdout(&output), "", "quiet mode prints nothing on stdout");
     assert_eq!(stderr(&output), "Stopped by user.\n");
+}
+
+// --- The frequency label -----------------------------------------------------
+
+/// The `run_info` rows of a database: frequency (None = no label) and centre frequency.
+fn run_info(db: &Path) -> Vec<(Option<f64>, f64)> {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    let mut statement = conn.prepare("SELECT frequency_khz, centre_freq_hz FROM run_info ORDER BY id").unwrap();
+    statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+}
+
+fn log_line_count(db: &Path) -> i64 {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    conn.query_row("SELECT COUNT(*) FROM navtex_log", [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn the_frequency_label_is_shown_and_written_to_the_text_log_and_the_database() {
+    let dir = TempDir::new("freq-label");
+    let logs = dir.0.join("logs");
+    let db = dir.0.join("log.db");
+    // The profile says 490; the command line wins.
+    let config = write_config(
+        &dir,
+        &format!(
+            "mode = 'file'\nwav_file = '{}'\nlog_dir = {}\ndb_file = {}\nfrequency = 490\ncentre_freq = 1700.0\n",
+            wav(CLIP),
+            literal(&logs),
+            literal(&db)
+        ),
+    );
+    let output = run_cli(&["p", "--config", &config, "--frequency", "518"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stderr(&output), "");
+    assert!(stdout(&output).starts_with(&format!("Frequency: 518 kHz\nDecoding file: {}", wav(CLIP))));
+
+    let log_file = std::fs::read_dir(&logs).unwrap().next().unwrap().unwrap().path();
+    let log = std::fs::read_to_string(log_file).unwrap();
+    assert!(log.contains("# Frequency: 518 kHz\n#\n"), "{log}");
+
+    assert_eq!(run_info(&db), vec![(Some(518.0), 1700.0)]);
+}
+
+#[test]
+fn a_profile_frequency_is_used_when_the_command_line_gives_none() {
+    let dir = TempDir::new("freq-profile");
+    let db = dir.0.join("log.db");
+    let config = write_config(
+        &dir,
+        &format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\nfrequency = 4209.5\n", wav(CLIP), literal(&db)),
+    );
+    let output = run_cli(&["p", "--config", &config]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stdout(&output).starts_with("Frequency: 4209.5 kHz\n"));
+    assert_eq!(run_info(&db), vec![(Some(4209.5), 1700.0)]);
+}
+
+#[test]
+fn a_run_with_no_label_prints_no_frequency_and_records_a_null() {
+    let dir = TempDir::new("freq-none");
+    let db = dir.0.join("log.db");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\n", wav(CLIP), literal(&db)));
+    let output = run_cli(&["p", "--config", &config]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stderr(&output), "");
+    assert!(!stdout(&output).contains("Frequency"), "{}", stdout(&output));
+    assert_eq!(run_info(&db), vec![(None, 1700.0)]);
+}
+
+#[test]
+fn an_unlisted_frequency_gives_a_warning_and_is_still_used() {
+    let output = run_cli(&["--wav", &wav(CLIP), "--frequency", "4228"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stdout(&output).starts_with("Frequency: 4228 kHz\n"));
+    let err = stderr(&output);
+    assert!(err.starts_with("warning: frequency = 4228 kHz is not one of the known NAVTEX frequencies"), "{err}");
+    assert!(err.contains("424, 486, 490, 518, 4209.5 kHz"), "{err}");
+}
+
+#[test]
+fn a_frequency_that_is_not_a_positive_number_exits_with_2() {
+    for bad in ["0", "-518", "nan", "abc"] {
+        let output = run_cli(&["--wav", &wav(CLIP), "--frequency", bad]);
+        assert_eq!(output.status.code(), Some(2), "{bad}: {}", stderr(&output));
+        assert_eq!(stdout(&output), "", "{bad}");
+    }
+    let zero = run_cli(&["--wav", &wav(CLIP), "--frequency", "0"]);
+    assert!(stderr(&zero).contains("frequency must be a positive number of kHz"), "{}", stderr(&zero));
+}
+
+#[test]
+fn a_profile_with_a_bad_frequency_exits_with_2() {
+    let dir = TempDir::new("freq-bad");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nfrequency = \"518\"\n", wav(CLIP)));
+    let output = run_cli(&["p", "--config", &config]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("frequency: expected float, got str ('518')"), "{}", stderr(&output));
+}
+
+#[test]
+fn a_different_frequency_on_an_existing_database_warns_even_in_quiet_mode_and_still_logs() {
+    let dir = TempDir::new("freq-mismatch");
+    let db = dir.0.join("log.db");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\n", wav(CLIP), literal(&db)));
+
+    let first = run_cli(&["p", "--config", &config, "--frequency", "490"]);
+    assert!(first.status.success() && stderr(&first).is_empty(), "{}", stderr(&first));
+    let lines_after_first = log_line_count(&db);
+    assert!(lines_after_first > 0);
+
+    // The same frequency again: no warning.
+    let again = run_cli(&["p", "--config", &config, "--frequency", "490", "--quiet"]);
+    assert!(again.status.success() && stderr(&again).is_empty(), "{}", stderr(&again));
+
+    // A different one: a warning that names both, and the run goes ahead.
+    let other = run_cli(&["p", "--config", &config, "--frequency", "518", "--quiet"]);
+    assert!(other.status.success(), "{}", stderr(&other));
+    let err = stderr(&other);
+    assert!(err.starts_with("warning: "), "{err}");
+    assert!(err.contains("was last used for 490 kHz but this run is labelled 518 kHz"), "{err}");
+    assert!(log_line_count(&db) > lines_after_first * 2, "the lines were still stored");
+    assert_eq!(run_info(&db).iter().map(|r| r.0).collect::<Vec<_>>(), [Some(490.0), Some(490.0), Some(518.0)]);
+}
+
+#[test]
+fn a_database_from_before_the_label_gains_the_run_table_and_keeps_its_lines() {
+    let dir = TempDir::new("freq-old-db");
+    let db = dir.0.join("old.db");
+    {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE navtex_log (id INTEGER PRIMARY KEY, utc_timestamp TEXT NOT NULL,
+                 signal_strength INTEGER NOT NULL, text_output TEXT NOT NULL);
+             INSERT INTO navtex_log (utc_timestamp, signal_strength, text_output)
+                 VALUES ('2026-10-01 00:00:00', 50, 'OLD LINE');",
+        )
+        .unwrap();
+    }
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\n", wav(CLIP), literal(&db)));
+    let output = run_cli(&["p", "--config", &config, "--frequency", "518"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stderr(&output), "", "a first label on an old database is not a mismatch");
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let old: String =
+        conn.query_row("SELECT text_output FROM navtex_log WHERE id = 1", [], |r| r.get(0)).unwrap();
+    assert_eq!(old, "OLD LINE");
+    assert_eq!(run_info(&db), vec![(Some(518.0), 1700.0)]);
+}
+
+// --- The built-in guide ------------------------------------------------------
+
+#[test]
+fn the_guide_lists_its_topics_and_prints_one() {
+    let list = run_cli(&["--guide"]);
+    assert!(list.status.success(), "{}", stderr(&list));
+    assert_eq!(stderr(&list), "");
+    let text = stdout(&list);
+    for want in ["NAVWHISPER GUIDE", "start", "settings", "audio", "troubleshooting"] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+
+    let start = run_cli(&["--guide", "start"]);
+    assert!(start.status.success(), "{}", stderr(&start));
+    assert_eq!(stderr(&start), "");
+    let text = stdout(&start);
+    assert!(text.starts_with("GETTING STARTED\n"), "{text}");
+    assert!(text.contains("navwhisper --list-devices") && text.contains("navwhisper live --level"), "{text}");
+    assert!(text.ends_with('\n'));
+
+    // The start of a name is enough, and case does not matter.
+    assert_eq!(stdout(&run_cli(&["--guide", "SETT"])), stdout(&run_cli(&["--guide", "settings"])));
+}
+
+#[test]
+fn the_guide_needs_no_settings_file_and_ignores_the_other_options() {
+    let output = run_cli(&["--guide", "start", "--config", "does_not_exist.toml", "--wav", "missing.wav"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stdout(&output).starts_with("GETTING STARTED"));
+    // `--guide` after a profile name works too.
+    assert!(run_cli(&["live", "--guide"]).status.success());
+}
+
+#[test]
+fn an_unknown_or_ambiguous_guide_topic_exits_with_2_and_lists_the_topics() {
+    let unknown = run_cli(&["--guide", "nonsense"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert_eq!(stdout(&unknown), "");
+    let message = stderr(&unknown);
+    assert!(message.contains("no guide topic called 'nonsense'") && message.contains("settings"), "{message}");
+
+    let ambiguous = run_cli(&["--guide", "s"]);
+    assert_eq!(ambiguous.status.code(), Some(2));
+    assert!(stderr(&ambiguous).contains("start or settings"), "{}", stderr(&ambiguous));
+}
+
+#[test]
+fn every_topic_in_the_list_can_be_shown() {
+    let list = stdout(&run_cli(&["--guide"]));
+    assert!(!list.contains("coming soon"), "{list}");
+    for name in ["start", "settings", "audio", "output", "frequencies", "troubleshooting"] {
+        let output = run_cli(&["--guide", name]);
+        assert!(output.status.success(), "{name}");
+        assert!(stdout(&output).starts_with(&name.to_uppercase()) || name == "start", "{name}");
+        assert!(!stdout(&output).contains("not been written"), "{name}");
+    }
+}
+
+/// The `--word` options in some text.
+fn long_options(text: &str) -> std::collections::BTreeSet<String> {
+    let mut found = std::collections::BTreeSet::new();
+    let bytes: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i + 2 < bytes.len() {
+        let starts_word = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        if starts_word && bytes[i] == '-' && bytes[i + 1] == '-' && bytes[i + 2].is_ascii_lowercase() {
+            let word: String = bytes[i..].iter().take_while(|c| c.is_ascii_lowercase() || **c == '-').collect();
+            found.insert(word.trim_end_matches('-').to_string());
+            i += word.len();
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
+#[test]
+fn the_guide_covers_every_option_and_invents_none() {
+    let help = long_options(&stdout(&run_cli(&["--help"])));
+    let guide = long_options(&stdout(&run_cli(&["--guide", "all"])));
+    assert!(help.len() >= 9, "{help:?}");
+    let missing: Vec<_> = help.difference(&guide).collect();
+    assert!(missing.is_empty(), "options that --help lists but the guide never mentions: {missing:?}");
+    let invented: Vec<_> = guide.difference(&help).collect();
+    assert!(invented.is_empty(), "options that the guide mentions but the program does not have: {invented:?}");
+}
+
+#[test]
+fn every_profile_key_the_guide_shows_is_accepted_by_the_program() {
+    // The example profile in the start topic, run for real against a recording.
+    let dir = TempDir::new("guide-example");
+    let text = stdout(&run_cli(&["--guide", "start"]));
+    let block: Vec<&str> = text.lines().skip_while(|l| l.trim() != "[live]").take_while(|l| !l.trim().is_empty()).collect();
+    let mut body = String::new();
+    for line in &block[1..] {
+        let line = line.trim_start();
+        // Point the example at things that exist here.
+        if line.starts_with("mode") {
+            body.push_str("mode = 'file'\n");
+        } else if line.starts_with("device") {
+            body.push_str(&format!("wav_file = '{}'\n", wav(CLIP)));
+        } else if line.starts_with("log_dir") {
+            body.push_str(&format!("log_dir = {}\n", literal(&dir.0.join("logs"))));
+        } else if line.starts_with("db_file") {
+            body.push_str(&format!("db_file = {}\n", literal(&dir.0.join("navtex.db"))));
+        } else {
+            body.push_str(&format!("{line}\n"));
+        }
+    }
+    let config = write_config(&dir, &body);
+    let output = run_cli(&["p", "--config", &config, "--quiet"]);
+    assert!(output.status.success(), "{}\n{body}", stderr(&output));
+    assert_eq!(stderr(&output), "");
+    assert_eq!(run_info(&dir.0.join("navtex.db")), vec![(Some(518.0), 1700.0)]);
+}
+
+// --- The audio, output, frequencies and troubleshooting topics ----------------
+
+/// The indented lines of `topic` that start a SQL statement, each joined with
+/// its continuation lines, up to the semicolon.
+fn sql_examples(topic: &str) -> Vec<String> {
+    let text = stdout(&run_cli(&["--guide", topic]));
+    let mut found = Vec::new();
+    let mut current: Option<String> = None;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if current.is_none() && trimmed.starts_with("SELECT ") {
+            current = Some(String::new());
+        }
+        if let Some(statement) = current.as_mut() {
+            statement.push_str(trimmed);
+            statement.push(' ');
+            if trimmed.ends_with(';') {
+                found.push(current.take().unwrap());
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_sql_examples_in_the_output_topic_run_on_a_real_database() {
+    let dir = TempDir::new("guide-sql");
+    let db = dir.0.join("navtex.db");
+    let config = write_config(
+        &dir,
+        &format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\nquiet = true\nfrequency = 518\n", wav(CLIP), literal(&db)),
+    );
+    assert!(run_cli(&["p", "--config", &config]).status.success());
+    let examples = sql_examples("output");
+    assert!(examples.len() >= 5, "{examples:?}");
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let mut rows_returned = 0;
+    for sql in &examples {
+        let mut statement = conn.prepare(sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
+        let columns = statement.column_count();
+        let mut rows = statement.query([]).unwrap_or_else(|e| panic!("{sql}: {e}"));
+        while let Some(row) = rows.next().unwrap() {
+            assert!(row.as_ref().column_count() == columns);
+            rows_returned += 1;
+        }
+    }
+    assert!(rows_returned > 0, "the examples found nothing in a database with decoded text");
+    // The columns the topic lists are the real ones.
+    let text = stdout(&run_cli(&["--guide", "output"]));
+    let mut columns = conn.prepare("PRAGMA table_info(navtex_log)").unwrap();
+    let names: Vec<String> = columns.query_map([], |r| r.get(1)).unwrap().map(|n| n.unwrap()).collect();
+    for name in &names {
+        assert!(text.contains(&format!("\n  {name}")), "the output topic does not describe column {name}");
+    }
+    let mut run_columns = conn.prepare("PRAGMA table_info(run_info)").unwrap();
+    let run_names: Vec<String> = run_columns.query_map([], |r| r.get(1)).unwrap().map(|n| n.unwrap()).collect();
+    for name in run_names.iter().filter(|n| n.as_str() != "id") {
+        assert!(text.contains(name.as_str()), "the output topic does not mention run_info.{name}");
+    }
+}
+
+#[test]
+fn the_text_log_line_in_the_output_topic_has_the_shape_of_a_real_one() {
+    let dir = TempDir::new("guide-log");
+    let logs = dir.0.join("logs");
+    let config = write_config(
+        &dir,
+        &format!("mode = 'file'\nwav_file = '{}'\nlog_dir = {}\nquiet = true\nfrequency = 518\n", wav(CLIP), literal(&logs)),
+    );
+    assert!(run_cli(&["p", "--config", &config]).status.success());
+    let file = std::fs::read_dir(&logs).unwrap().next().unwrap().unwrap().path();
+    let real = std::fs::read_to_string(&file).unwrap();
+    let name = file.file_name().unwrap().to_str().unwrap().to_string();
+    assert!(name.starts_with("navtex_") && name.ends_with("Z.txt") && name.len() == "navtex_YYYYMMDD_HHMMSSZ.txt".len(), "{name}");
+    let shape = |line: &str| -> bool {
+        let b = line.as_bytes();
+        // [YYYYMMDD HH:MM:SS QQ] text
+        b.len() > 22
+            && b[0] == b'['
+            && b[1..9].iter().all(u8::is_ascii_digit)
+            && b[9] == b' '
+            && b[10..12].iter().all(u8::is_ascii_digit)
+            && b[12] == b':'
+            && b[15] == b':'
+            && b[16..18].iter().all(u8::is_ascii_digit)
+            && b[18] == b' '
+            && b[19..21].iter().all(u8::is_ascii_digit)
+            && b[21] == b']'
+            && b[22] == b' '
+    };
+    let guide = stdout(&run_cli(&["--guide", "output"]));
+    let example = guide.lines().find(|l| l.trim_start().starts_with('[')).expect("an example line").trim_start();
+    assert!(shape(example), "{example}");
+    let first = real.lines().find(|l| !l.starts_with('#')).expect("a decoded line");
+    assert!(shape(first), "{first}");
+    assert!(real.lines().any(|l| l.starts_with("# Frequency: 518 kHz")), "{real}");
+    assert!(guide.contains("# Frequency") || guide.contains("frequency label"));
+}
+
+#[test]
+fn the_meter_line_in_the_audio_topic_is_what_the_program_draws() {
+    // The topic splits the one real line in two; join them and compare with
+    // the program's own rendering.
+    let text = stdout(&run_cli(&["--guide", "audio"]));
+    let lines: Vec<&str> = text.lines().collect();
+    let at = lines.iter().position(|l| l.trim_start().starts_with("Level [")).expect("the meter example");
+    let first = lines[at].trim_start();
+    let second = lines[at + 1].trim().trim_start_matches("(the same line continues)");
+    let joined = format!("{first}{second}");
+    let real = navwhisper_cli::level::render(&navwhisper_cli::level::Reading { rms_db: -30.0, peak_db: -12.5 }, 37, true);
+    assert_eq!(joined.trim_end(), real.trim_end());
+    assert!(text.contains(&format!("{} characters", real.len())), "the topic must give the real width, {}", real.len());
+}
+
+#[test]
+fn the_messages_the_troubleshooting_and_audio_topics_quote_are_the_ones_the_program_prints() {
+    let dir = TempDir::new("guide-messages");
+    let troubleshooting = stdout(&run_cli(&["--guide", "troubleshooting"]));
+
+    // No arguments.
+    let none = stderr(&run_cli(&[]));
+    assert!(none.contains("give a profile name, or --wav FILE"), "{none}");
+    let flat_trouble = troubleshooting.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat_trouble.contains("give a profile name, or --wav FILE"));
+
+    // An unknown profile.
+    let config = write_config(&dir, "mode = 'file'\n");
+    let unknown = run_cli(&["nosuch", "--config", &config]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(stderr(&unknown).contains("no profile named 'nosuch'") && stderr(&unknown).contains("Available profiles: p"), "{}", stderr(&unknown));
+    assert!(flat_trouble.contains("no profile named 'x' in navtex.toml. Available profiles:"));
+
+    // A recording at the wrong rate, and one cut short.
+    let wrong_rate = dir.0.join("rate.wav");
+    {
+        let spec = hound::WavSpec { channels: 1, sample_rate: 44100, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut writer = hound::WavWriter::create(&wrong_rate, spec).unwrap();
+        for _ in 0..100 {
+            writer.write_sample(0i16).unwrap();
+        }
+        writer.finalize().unwrap();
+    }
+    let output = run_cli(&["--wav", wrong_rate.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("the sample rate is 44100 Hz, but only 48000 Hz is supported"), "{}", stderr(&output));
+    assert!(flat_trouble.contains("the sample rate is 44100 Hz, but only 48000 Hz is supported"));
+
+    let whole = std::fs::read(wav(CLIP)).unwrap();
+    let cut = dir.0.join("cut.wav");
+    std::fs::write(&cut, &whole[..whole.len() / 2]).unwrap();
+    let output = run_cli(&["--wav", cut.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(stderr(&output).contains("the file ended early or is damaged"), "{}", stderr(&output));
+    assert!(flat_trouble.contains("the file ended early or is damaged"));
+
+    // Quiet mode without an output.
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nquiet = true\n", wav(CLIP)));
+    let output = run_cli(&["p", "--config", &config]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("quiet = true needs log_dir or db_file"), "{}", stderr(&output));
+
+    // Messages that need a sound card to produce are checked against the source.
+    let audio_topic = stdout(&run_cli(&["--guide", "audio"]));
+    let audio_source = include_str!("../src/audio.rs");
+    let main_source = include_str!("../src/main.rs");
+    let overrun_source = include_str!("../src/overrun.rs");
+    let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (audio_flat, trouble_flat) = (flat(&audio_topic), flat(&troubleshooting));
+    // (the topic's text, what the topic quotes, the source file, the start of
+    // the message in that source, before any value is filled in)
+    for (topic, quote, source, in_source) in [
+        (&audio_flat, "cannot record at 48000 Hz", main_source, "cannot record at "),
+        (&audio_flat, "the audio input failed", audio_source, "the audio input failed"),
+        (&audio_flat, "audio buffer overrun: some audio may have been lost", overrun_source, "audio buffer overrun: some audio may have been lost"),
+        (&audio_flat, "more in the last 60 s", overrun_source, " more in the last "),
+        (&trouble_flat, "no audio input device has", audio_source, "no audio input device has"),
+        (&trouble_flat, "matches more than one audio input device", audio_source, "matches more than one audio input device"),
+    ] {
+        assert!(topic.contains(quote), "the topic does not quote {quote:?}");
+        assert!(source.contains(in_source), "the source no longer says {quote:?}");
+    }
+}
+
+#[test]
+fn the_exit_statuses_the_troubleshooting_topic_gives_are_the_real_ones() {
+    let text = stdout(&run_cli(&["--guide", "troubleshooting"]));
+    let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("0 means all is well") && flat.contains("1 means the audio") && flat.contains("2 means a mistake"));
+    let help = stdout(&run_cli(&["--help"]));
+    let help_flat: String = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(help_flat.contains("Exit status"), "{help}");
+    assert_eq!(run_cli(&["--wav", "does-not-exist.wav"]).status.code(), Some(1));
+    assert_eq!(run_cli(&["--bogus"]).status.code(), Some(2));
+    assert_eq!(run_cli(&["--wav", &wav(CLIP), "--quiet", "--frequency", "518"]).status.code(), Some(2)); // quiet needs an output
+    assert_eq!(run_cli(&["--wav", &wav(CLIP)]).status.code(), Some(0));
+}
+
+#[test]
+fn the_frequencies_topic_lists_the_frequencies_the_program_knows_and_nothing_else() {
+    let text = stdout(&run_cli(&["--guide", "frequencies"]));
+    for known in ["518 kHz", "490 kHz", "4209.5 kHz", "424 kHz", "486 kHz"] {
+        assert!(text.contains(&format!("\n  {known}")), "the topic does not list {known}");
+    }
+    // The warning for an unlisted frequency names the same five.
+    let output = run_cli(&["--wav", &wav(CLIP), "--frequency", "999"]);
+    assert!(stderr(&output).contains("424, 486, 490, 518, 4209.5 kHz"), "{}", stderr(&output));
+    let listed = text.lines().filter(|l| l.starts_with("  ") && l.contains(" kHz ") && l.trim_start().chars().next().is_some_and(|c| c.is_ascii_digit())).count();
+    assert_eq!(listed, 5);
+}
+
+// --- --write-example-config and --check-config --------------------------------------
+
+fn run_in(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_navwhisper")).args(args).current_dir(dir).output().expect("cannot run navwhisper")
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Every file in `dir` with its size and modification time, to show that nothing changed.
+fn snapshot(dir: &Path) -> Vec<(String, u64, std::time::SystemTime)> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap())
+        .map(|e| (e.file_name().to_string_lossy().to_string(), e.metadata().unwrap().len(), e.metadata().unwrap().modified().unwrap()))
+        .collect();
+    entries.sort();
+    entries
+}
+
+#[test]
+fn the_example_settings_are_written_where_asked_and_the_next_steps_are_shown() {
+    let dir = TempDir::new("write-example");
+    let target = dir.0.join("my settings.toml");
+    let output = run_cli(&["--write-example-config", target.to_str().unwrap()]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stderr(&output), "");
+    let text = stdout(&output);
+    assert!(text.starts_with("Wrote the example settings to "), "{text}");
+    assert!(text.contains("--guide settings") && text.contains("--list-devices"), "{text}");
+    // A file that is not the default name must be named in the commands that follow.
+    assert!(text.contains(&format!("navwhisper live --config \"{}\" --check-config", target.to_str().unwrap())), "{text}");
+    let written = std::fs::read(&target).unwrap();
+    assert_eq!(written, std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../navtex.example.toml")).unwrap());
+    assert!(!written.starts_with(&[0xEF, 0xBB, 0xBF]) && written.is_ascii(), "plain ASCII, no byte order mark");
+}
+
+#[test]
+fn with_no_file_name_the_settings_go_to_navtex_toml_in_the_current_folder() {
+    let dir = TempDir::new("write-example-default");
+    let output = run_in(&dir.0, &["--write-example-config"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(dir.0.join("navtex.toml").is_file());
+    let text = stdout(&output);
+    assert!(text.starts_with("Wrote the example settings to navtex.toml."), "{text}");
+    assert!(text.contains("navwhisper live --check-config") && !text.contains("--config"), "{text}");
+}
+
+#[test]
+fn an_existing_settings_file_is_never_replaced() {
+    let dir = TempDir::new("write-example-exists");
+    let target = dir.0.join("navtex.toml");
+    std::fs::write(&target, "[mine]\nmode = 'live'\n").unwrap();
+    let output = run_in(&dir.0, &["--write-example-config"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stdout(&output), "");
+    assert!(stderr(&output).contains("navtex.toml already exists, so it was left as it is"), "{}", stderr(&output));
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "[mine]\nmode = 'live'\n");
+
+    let missing = run_cli(&["--write-example-config", dir.0.join("no-folder/x.toml").to_str().unwrap()]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(stderr(&missing).contains("the folder does not exist"), "{}", stderr(&missing));
+}
+
+#[test]
+fn a_newcomer_can_write_the_example_check_it_and_run_its_recording_profile() {
+    let dir = TempDir::new("newcomer-check");
+    assert!(run_in(&dir.0, &["--write-example-config"]).status.success());
+
+    // The recording is not there yet: the check says so and fails.
+    let before = run_in(&dir.0, &["recording", "--check-config"]);
+    assert_eq!(before.status.code(), Some(1), "{}", stdout(&before));
+    assert!(stdout(&before).contains("PROBLEM") && stdout(&before).contains("cannot open recording.wav"), "{}", stdout(&before));
+    assert!(stdout(&before).contains("Result: 1 problem found. Fix it before running."), "{}", stdout(&before));
+    assert_eq!(snapshot(&dir.0).len(), 1, "the check must not make the database or anything else");
+
+    // With the recording in place the check passes, and so does the run it promised.
+    std::fs::copy(wav(CLIP), dir.0.join("recording.wav")).unwrap();
+    let after = run_in(&dir.0, &["recording", "--check-config"]);
+    assert_eq!(after.status.code(), Some(0), "{}", stdout(&after));
+    assert!(stdout(&after).contains("Result: no problems found."), "{}", stdout(&after));
+    assert_eq!(stderr(&after), "");
+    let run = run_in(&dir.0, &["recording"]);
+    assert!(run.status.success(), "{}", stderr(&run));
+    assert!(dir.0.join("recording.db").is_file());
+}
+
+#[test]
+fn the_check_shows_every_setting_and_where_each_value_came_from() {
+    let dir = TempDir::new("check-settings");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nlog_dir = {}\ncentre_freq = 1650\n", wav(CLIP), literal(&dir.0.join("logs"))));
+    let output = run_cli(&["p", "--config", &config, "--check-config", "--frequency", "518"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    let text = stdout(&output);
+    for doc in navwhisper_cli::config::SETTING_DOCS {
+        assert!(text.contains(&format!("\n  {} ", doc.key)), "{} is not shown\n{text}", doc.key);
+    }
+    let row = |key: &str| text.lines().find(|l| l.trim_start().starts_with(key)).unwrap().to_string();
+    assert!(row("centre_freq").contains("1650") && !row("centre_freq").contains("("), "{}", row("centre_freq"));
+    assert!(row("frequency").contains("518") && row("frequency").ends_with("(command line)"), "{}", row("frequency"));
+    assert!(row("loop_gain").ends_with("(default)"), "{}", row("loop_gain"));
+    assert!(text.contains("tones: mark 1735 Hz, space 1565 Hz"), "{text}");
+    assert!(flat(&text).contains("the folder will be made when decoding starts"), "{text}");
+    assert!(!dir.0.join("logs").exists(), "the check must not make the log folder");
+}
+
+#[test]
+fn the_check_warns_about_a_database_for_another_frequency_in_the_words_of_a_real_run() {
+    let dir = TempDir::new("check-mismatch");
+    let db = dir.0.join("navtex.db");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\nquiet = true\n", wav(CLIP), literal(&db)));
+    assert!(run_cli(&["p", "--config", &config, "--frequency", "490"]).status.success());
+    let before = snapshot(&dir.0);
+
+    let check = run_cli(&["p", "--config", &config, "--check-config", "--frequency", "518"]);
+    assert_eq!(check.status.code(), Some(0), "warnings are not problems: {}", stdout(&check));
+    assert!(stdout(&check).contains("Result: no problems found (1 warning)."), "{}", stdout(&check));
+    assert_eq!(stderr(&check), "", "the report is on stdout");
+    assert_eq!(snapshot(&dir.0), before, "the check changed something");
+
+    // A real run gives the same warning, word for word.
+    let real = run_cli(&["p", "--config", &config, "--frequency", "518"]);
+    let said = stderr(&real);
+    let warning = said.lines().find_map(|l| l.strip_prefix("warning: ")).expect("a warning from the real run").to_string();
+    assert!(flat(&stdout(&check)).contains(&flat(&warning)), "check: {}\nreal: {warning}", stdout(&check));
+}
+
+#[test]
+fn the_check_needs_no_profile_when_given_a_recording() {
+    let output = run_cli(&["--wav", &wav(CLIP), "--check-config"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    let text = stdout(&output);
+    assert!(text.starts_with("Settings file: none used"), "{text}");
+    assert!(text.contains("can be read (48000 Hz)") && text.contains("the console only"), "{text}");
+}
+
+#[test]
+fn the_check_keeps_warnings_in_its_report_and_mistakes_are_still_errors() {
+    let dir = TempDir::new("check-warnings");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nengine = 'python'\n", wav(CLIP)));
+    let output = run_cli(&["p", "--config", &config, "--check-config"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(stderr(&output), "", "{}", stderr(&output));
+    assert!(flat(&stdout(&output)).contains("'engine' is ignored"), "{}", stdout(&output));
+    assert!(stdout(&output).contains("Result: no problems found (1 warning)."), "{}", stdout(&output));
+
+    // A settings mistake is reported as it always is, with exit status 2 and no report.
+    let bad = write_config(&dir, "mode = 'file'\nwav_file = 'x.wav'\nloop_gane = 1\n");
+    let output = run_cli(&["p", "--config", &bad, "--check-config"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stdout(&output), "");
+    assert!(stderr(&output).contains("unrecognized key 'loop_gane'"), "{}", stderr(&output));
+    let unknown = run_cli(&["nosuch", "--config", &config, "--check-config"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(stderr(&unknown).contains("no profile named 'nosuch'"), "{}", stderr(&unknown));
+    // Nothing to check.
+    assert_eq!(run_cli(&["--check-config"]).status.code(), Some(2));
+}
+
+#[test]
+fn the_check_cannot_be_combined_with_the_level_meter() {
+    let output = run_cli(&["--wav", &wav(CLIP), "--check-config", "--level"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stdout(&output), "");
+    assert!(stderr(&output).contains("--check-config") && stderr(&output).contains("--level"), "{}", stderr(&output));
+}
+
+#[test]
+fn a_bad_database_or_log_folder_is_a_problem_the_check_reports() {
+    let dir = TempDir::new("check-problems");
+    let not_a_db = dir.0.join("notes.db");
+    std::fs::write(&not_a_db, "plain text that is certainly not a SQLite database, but long enough to look at").unwrap();
+    let a_file = dir.0.join("logs");
+    std::fs::write(&a_file, "x").unwrap();
+    let config = write_config(
+        &dir,
+        &format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\nlog_dir = {}\n", wav(CLIP), literal(&not_a_db), literal(&a_file)),
+    );
+    let output = run_cli(&["p", "--config", &config, "--check-config"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    let text = flat(&stdout(&output));
+    assert!(text.contains("is not a SQLite database"), "{text}");
+    assert!(text.contains("is a file, not a folder"), "{text}");
+    assert!(text.contains("Result: 2 problems found. Fix them before running."), "{text}");
+}
+
+// --- Help text and the hints in error messages ---------------------------------------
+
+/// The text that follows each occurrence of `marker`, up to the first character
+/// that is not a lower-case letter, as the words that name things.
+fn words_after(text: &str, marker: &str) -> Vec<String> {
+    text.match_indices(marker)
+        .map(|(at, _)| text[at + marker.len()..].chars().take_while(|c| c.is_ascii_lowercase()).collect::<String>())
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+#[test]
+fn the_help_groups_the_options_and_gives_a_getting_started_block() {
+    let help = stdout(&run_cli(&["--help"]));
+    for heading in ["Settings:", "Output:", "Setup and checks:", "Getting started:", "More examples:"] {
+        assert!(help.lines().any(|l| l == heading), "no heading {heading:?}\n{help}");
+    }
+    // The first run, in the order a newcomer needs it.
+    let started: Vec<&str> = help.lines().skip_while(|l| *l != "Getting started:").skip(1).take_while(|l| !l.is_empty()).collect();
+    let commands: Vec<String> = started.iter().map(|l| l.split("  ").find(|p| !p.trim().is_empty()).unwrap().trim().to_string()).collect();
+    assert_eq!(
+        commands,
+        [
+            "navwhisper --write-example-config",
+            "navwhisper --list-devices",
+            "navwhisper live --check-config",
+            "navwhisper live --level",
+            "navwhisper live"
+        ]
+    );
+    assert!(!help.contains("Python"), "{help}");
+    // The part after the option table is wrapped by hand, so it must fit a narrow console.
+    for line in help.lines().skip_while(|l| *l != "Getting started:") {
+        assert!(line.len() <= 78, "{} columns: {line}", line.len());
+    }
+}
+
+#[test]
+fn the_new_here_line_comes_first_in_the_help_and_is_said_once() {
+    let help = stdout(&run_cli(&["--help"]));
+    let lines: Vec<&str> = help.lines().collect();
+    let new_here = lines.iter().position(|l| l.starts_with("New here? Run `navwhisper --guide start`")).expect("the New here line");
+    let usage = lines.iter().position(|l| l.starts_with("Usage:")).expect("the usage line");
+    let first_option = lines.iter().position(|l| l.trim_start().starts_with("-h, --help")).expect("an option");
+    assert!(new_here < usage && usage < first_option, "{help}");
+    assert!(new_here <= 3, "it must be among the first lines: {help}");
+    assert_eq!(help.matches("New here?").count(), 1, "{help}");
+    assert!(lines[new_here + 1].starts_with("`navwhisper --guide` for the list of help topics."), "{help}");
+    // The paragraph is wrapped by hand, so it must fit a narrow console.
+    assert!(lines[new_here].len() <= 78 && lines[new_here + 1].len() <= 78, "{help}");
+}
+
+#[test]
+fn the_options_are_each_described_on_one_short_line() {
+    let help = stdout(&run_cli(&["--help"]));
+    for line in help.lines().filter(|l| l.trim_start().starts_with("--") || l.trim_start().starts_with("-q")) {
+        assert!(line.len() <= 130, "{} columns, shorten it: {line}", line.len());
+    }
+}
+
+#[test]
+fn every_option_and_guide_topic_the_messages_and_texts_point_to_exists() {
+    let sources = [
+        include_str!("../src/main.rs"),
+        include_str!("../src/config.rs"),
+        include_str!("../src/audio.rs"),
+        include_str!("../src/check.rs"),
+        include_str!("../src/example.rs"),
+        include_str!("../src/wav.rs"),
+        include_str!("../src/runinfo.rs"),
+        include_str!("../src/level.rs"),
+        include_str!("../src/overrun.rs"),
+        include_str!("../src/guide.rs"),
+        include_str!("../guide/start.txt"),
+        include_str!("../guide/audio.txt"),
+        include_str!("../guide/output.txt"),
+        include_str!("../guide/frequencies.txt"),
+        include_str!("../guide/troubleshooting.txt"),
+    ];
+    let mut known = long_options(&stdout(&run_cli(&["--help"])));
+    known.insert("--help".to_string());
+    known.insert("--version".to_string());
+    let mut topics = std::collections::BTreeSet::new();
+    for source in sources {
+        for option in long_options(source) {
+            assert!(known.contains(&option), "{option} is named in a message or text but is not an option");
+        }
+        topics.extend(words_after(source, "--guide "));
+    }
+    assert!(topics.len() >= 4, "{topics:?}");
+    for topic in &topics {
+        let output = run_cli(&["--guide", topic]);
+        assert!(output.status.success(), "--guide {topic} is named in a message or text but does not work");
+    }
+}
+
+#[test]
+fn a_mistake_in_the_settings_is_one_plain_line_without_the_usage_block() {
+    // write_config always writes navtex.toml, so each file needs a folder of its own.
+    let (good_dir, typo_dir, quiet_dir) = (TempDir::new("plain-good"), TempDir::new("plain-typo"), TempDir::new("plain-quiet"));
+    let good = write_config(&good_dir, &format!("mode = 'file'\nwav_file = '{}'\n", wav(CLIP)));
+    let typo = write_config(&typo_dir, &format!("mode = 'file'\nwav_file = '{}'\ndevise = 1\n", wav(CLIP)));
+    let quiet = write_config(&quiet_dir, &format!("mode = 'file'\nwav_file = '{}'\nquiet = true\n", wav(CLIP)));
+    let level_quiet_dir = TempDir::new("plain-level");
+    let level_quiet = write_config(
+        &level_quiet_dir,
+        &format!("mode = 'file'\nwav_file = '{}'\nquiet = true\ndb_file = {}\n", wav(CLIP), literal(&level_quiet_dir.0.join("a.db"))),
+    );
+    for (args, expect) in [
+        (vec!["p", "--config", typo.as_str()], "unrecognized key 'devise'"),
+        (vec!["nosuch", "--config", good.as_str()], "no profile named 'nosuch'"),
+        (vec!["p", "--config", quiet.as_str()], "quiet = true needs log_dir or db_file"),
+        (vec!["p", "--config", level_quiet.as_str(), "--level"], "cannot be used with quiet"),
+        (vec!["--guide", "nosuchtopic"], "nosuchtopic"),
+        (vec!["p", "--config", "does-not-exist.toml"], "config file not found"),
+    ] {
+        let output = run_cli(&args);
+        let text = stderr(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
+        assert_eq!(stdout(&output), "", "{args:?}");
+        assert!(text.starts_with("error: ") && text.contains(expect), "{args:?}: {text}");
+        assert!(!text.contains("Usage:") && !text.contains("--help"), "{args:?}: {text}");
+    }
+}
+
+#[test]
+fn a_real_mistake_on_the_command_line_keeps_the_usage_block_and_points_to_the_start_topic() {
+    let text = stderr(&run_cli(&[]));
+    assert!(text.contains("give a profile name, or --wav FILE. New here? Run: navwhisper --guide start"), "{text}");
+    assert!(text.contains("Usage:"), "{text}");
+    assert_eq!(run_cli(&[]).status.code(), Some(2));
+    // An option that does not exist is clap's own message, usage and all.
+    let output = run_cli(&["--bogus"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("Usage:"));
+}
+
+#[test]
+fn the_command_a_missing_settings_file_suggests_really_makes_one() {
+    let dir = TempDir::new("missing-config-hint");
+    let missing = run_in(&dir.0, &["live"]);
+    assert_eq!(missing.status.code(), Some(2));
+    let text = stderr(&missing);
+    let command = text.split("run: ").nth(1).expect("a command to run").trim().to_string();
+    assert_eq!(command, "navwhisper --write-example-config");
+    let args: Vec<&str> = command.split_whitespace().skip(1).collect();
+    let made = run_in(&dir.0, &args);
+    assert!(made.status.success(), "{}", stderr(&made));
+    assert!(dir.0.join("navtex.toml").is_file());
+
+    // With a name of the user's own, the command carries the name.
+    let named = run_in(&dir.0, &["live", "--config", "mine.toml"]);
+    let text = stderr(&named);
+    let command = text.split("run: ").nth(1).expect("a command to run").trim().to_string();
+    assert_eq!(command, "navwhisper --write-example-config mine.toml");
+    let args: Vec<&str> = command.split_whitespace().skip(1).collect();
+    assert!(run_in(&dir.0, &args).status.success());
+    assert!(dir.0.join("mine.toml").is_file());
+}
+
+#[test]
+fn the_two_commonest_slips_in_a_settings_file_get_a_hint_that_fixes_them() {
+    let dir = TempDir::new("toml-hints");
+    let backslash = write_config(&dir, "mode = \"file\"\nwav_file = 'x.wav'\nlog_dir = \"C:\\logs\"\n");
+    let output = run_cli(&["p", "--config", &backslash]);
+    assert_eq!(output.status.code(), Some(2));
+    let text = stderr(&output);
+    assert!(text.contains("could not parse") && text.contains("Hint: in a double-quoted text a backslash starts an escape"), "{text}");
+    assert!(text.contains("log_dir = 'C:\\logs'") && text.contains("See: navwhisper --guide settings"), "{text}");
+
+    // The fix the hint shows works.
+    let fixed = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nlog_dir = 'C:\\logs'\n", wav(CLIP)));
+    assert!(run_cli(&["p", "--config", &fixed, "--check-config"]).status.success());
+
+    let unquoted = write_config(&dir, "mode = file\n");
+    let text = stderr(&run_cli(&["p", "--config", &unquoted]));
+    assert!(text.contains("Hint: text values go in quotes, for example mode = \"live\""), "{text}");
+}
+
+#[test]
+fn a_mistyped_setting_name_is_corrected_and_one_that_is_nowhere_near_lists_the_valid_ones() {
+    let dir = TempDir::new("key-hints");
+    let near = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\ndevise = 1\n", wav(CLIP)));
+    let text = stderr(&run_cli(&["p", "--config", &near]));
+    assert!(text.contains("unrecognized key 'devise'. Did you mean 'device'?"), "{text}");
+    assert!(!text.contains("Valid keys"), "{text}");
+    assert!(text.contains("navwhisper --guide settings"), "{text}");
+
+    let far = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nbandwidth = 1\n", wav(CLIP)));
+    let text = stderr(&run_cli(&["p", "--config", &far]));
+    assert!(text.contains("unrecognized key 'bandwidth'. Valid keys: ") && text.contains("centre_freq"), "{text}");
+    assert!(text.contains("navwhisper --guide settings"), "{text}");
+
+    // The correction really is a setting that works.
+    let fixed = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nquiet = false\n", wav(CLIP)));
+    assert!(run_cli(&["p", "--config", &fixed, "--check-config"]).status.success());
+}
+
+#[test]
+fn a_recording_given_with_the_getting_started_commands_works() {
+    // The "More examples" in the help: the recording, and the topic list.
+    let dir = TempDir::new("help-examples");
+    std::fs::copy(wav(CLIP), dir.0.join("recording.wav")).unwrap();
+    assert!(run_in(&dir.0, &["--wav", "recording.wav"]).status.success());
+    assert!(run_in(&dir.0, &["--guide"]).status.success());
+    assert!(run_in(&dir.0, &["--write-example-config"]).status.success());
 }

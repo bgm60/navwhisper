@@ -87,13 +87,24 @@ pub struct TextLogSink {
     last_quality: u8,
 }
 
+/// What the header of a log file says about the run.
+#[derive(Clone, Copy)]
+struct Header<'a> {
+    /// What is being decoded.
+    source: &'a str,
+    /// The frequency label, such as `518 kHz`, if the run has one.
+    frequency: Option<&'a str>,
+}
+
 impl TextLogSink {
     /// Creates the log file in `log_dir`, named from the current time, and
-    /// writes its header. `source` says what is being decoded.
-    pub fn create(log_dir: &Path, source: &str) -> io::Result<Self> {
+    /// writes its header. `source` says what is being decoded, and
+    /// `frequency` (such as `518 kHz`) is the label for the header, if any.
+    pub fn create(log_dir: &Path, source: &str, frequency: Option<&str>) -> io::Result<Self> {
         TextLogSink::create_with(
             log_dir,
             source,
+            frequency,
             Box::new(SystemTime::now),
             Box::new(|message| eprintln!("{message}")),
         )
@@ -103,6 +114,7 @@ impl TextLogSink {
     pub fn create_with(
         log_dir: &Path,
         source: &str,
+        frequency: Option<&str>,
         mut clock: Box<dyn FnMut() -> SystemTime>,
         warn: Box<dyn FnMut(&str)>,
     ) -> io::Result<Self> {
@@ -118,7 +130,7 @@ impl TextLogSink {
             let file = OpenOptions::new().append(true).create(true).open(&reopen_path)?;
             Ok(Box::new(DiskFile::new(file)) as Box<dyn LogFile>)
         });
-        TextLogSink::from_parts(path, file, reopen, start, source, clock, warn)
+        TextLogSink::from_parts(path, file, reopen, start, Header { source, frequency }, clock, warn)
     }
 
     /// Builds the sink from its parts and writes the header.
@@ -127,13 +139,16 @@ impl TextLogSink {
         mut file: Box<dyn LogFile>,
         reopen: Reopen,
         start: SystemTime,
-        source: &str,
+        header: Header,
         clock: Box<dyn FnMut() -> SystemTime>,
         warn: Box<dyn FnMut(&str)>,
     ) -> io::Result<Self> {
         file.write_str("# NAVTEX decode log\n")?;
         file.write_str(&format!("# Started: {}\n", UtcTime::from_system_time(start).iso()))?;
-        file.write_str(&format!("# Source: {source}\n"))?;
+        file.write_str(&format!("# Source: {}\n", header.source))?;
+        if let Some(frequency) = header.frequency {
+            file.write_str(&format!("# Frequency: {frequency}\n"))?;
+        }
         file.write_str("#\n")?;
         file.flush()?;
         Ok(TextLogSink {
@@ -300,6 +315,7 @@ mod tests {
             let mut sink = TextLogSink::create_with(
                 dir.path(),
                 "test source",
+                None,
                 Box::new(start_time),
                 Box::new(|message| panic!("unexpected warning: {message}")),
             )
@@ -320,7 +336,7 @@ mod tests {
     fn a_missing_folder_is_created() {
         let dir = TempDir::new();
         let nested = dir.path().join("a").join("b");
-        let mut sink = TextLogSink::create(&nested, "somewhere").expect("cannot create the log");
+        let mut sink = TextLogSink::create(&nested, "somewhere", None).expect("cannot create the log");
         sink.line_start(start_time(), 7).unwrap();
         sink.write('A').unwrap();
         sink.close().unwrap();
@@ -332,12 +348,29 @@ mod tests {
     }
 
     #[test]
+    fn a_frequency_label_adds_one_header_line_and_no_label_adds_none() {
+        let dir = TempDir::new();
+        let mut labelled = TextLogSink::create(dir.path(), "src", Some("518 kHz")).unwrap();
+        labelled.close().unwrap();
+        let text = fs::read_to_string(labelled.path()).unwrap();
+        assert!(text.contains("# Source: src\n# Frequency: 518 kHz\n#\n"), "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 5, "{text}");
+
+        let dir = TempDir::new();
+        let mut plain = TextLogSink::create(dir.path(), "src", None).unwrap();
+        plain.close().unwrap();
+        let text = fs::read_to_string(plain.path()).unwrap();
+        assert!(!text.contains("Frequency"), "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 4, "{text}");
+    }
+
+    #[test]
     fn an_unwritable_folder_is_an_error_not_a_panic() {
         let dir = TempDir::new();
         let blocker = dir.path().join("file");
         fs::write(&blocker, "x").unwrap();
         // A folder cannot be created inside a file.
-        assert!(TextLogSink::create(&blocker.join("logs"), "x").is_err());
+        assert!(TextLogSink::create(&blocker.join("logs"), "x", None).is_err());
     }
 
     // ----- failures, with a file that can be made to fail -----
@@ -412,7 +445,7 @@ mod tests {
             Box::new(FakeFile(Rc::clone(&fake))),
             reopen,
             start_time(),
-            "fake",
+            Header { source: "fake", frequency: None },
             clock,
             Box::new(move |message| collected.borrow_mut().push(message.to_string())),
         )
