@@ -1,0 +1,15 @@
+# Your own words for navtex_fragments.py (use it with --words FILE).
+#
+# One word or fragment per line, any case. Blank lines are ignored, and so is
+# anything after a # sign. Each entry must be at least five letters and only
+# letters; shorter entries and entries with other characters are skipped (the
+# result tells you how many).
+#
+# The script already learns words that occur often in the log. Add the ones it
+# will not know: place names, ship and station names, words from a language
+# that the log has little of, or a fragment you spotted by eye. Copy this file
+# and edit the copy. For example:
+#
+# NAVAREA
+# VESSEL
+# ESTERLY        # a fragment is fine

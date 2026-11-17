@@ -1,0 +1,108 @@
+TROUBLESHOOTING
+
+Exit status: 0 means all is well, including when you stop it with Ctrl+C. 1
+means the audio or an output could not be read or written. 2 means a mistake
+on the command line or in the settings file. Errors are printed on the error
+output (stderr) as "error: ...", and warnings as "warning: ...".
+
+
+NavWhisper OR THE COMMAND IS NOT FOUND
+
+On Windows, run it from its own folder as .\navwhisper, or give the full path.
+Anywhere else, check the spelling and the folder.
+
+
+"give a profile name, or --wav FILE"
+
+Live decoding needs a profile in a settings file. Write navtex.toml as in
+"navwhisper --guide start", then run navwhisper with the profile's name.
+
+
+"no profile named 'x' in navtex.toml. Available profiles: ..."
+
+The name must match a [section] in the settings file exactly. The message
+lists the names that are there. Check that --config points at the file you
+mean: by default it is navtex.toml in the folder you are in.
+
+
+THE SETTINGS FILE IS REFUSED
+
+The message names the setting, and when a setting is not recognised it lists
+all the valid ones. A value must have the right kind: text in quotes, numbers
+without quotes, and true or false in small letters. Write Windows paths in
+single quotes ('C:\logs'). "navwhisper --guide settings" describes every
+setting.
+
+
+NO SOUND INPUT, OR THE WRONG ONE
+
+See "navwhisper --guide audio". Run navwhisper --list-devices and check that
+the input is there. If an input says "cannot record at 48000 Hz", set it to
+that rate in the system's sound settings. If device is refused ("no audio
+input device has ... in its name", or "matches more than one audio input
+device"), use the number from the list, or more of the name.
+
+
+THE METER SHOWS NOTHING
+
+If the bar stays at the left and the peak is -120 dBFS, no sound is arriving:
+the wrong input, the program that supplies the audio is not running or is
+muted, or (on Windows) desktop apps are not allowed to use the microphone.
+If the line wraps and scrolls instead of staying in place, make the window at
+least 91 characters wide.
+
+
+LOCKED BUT ALL TEXT IS RUBBISH
+
+Check, in turn: that the level is about half way with no CLIP; that the tones
+are really centred on centre_freq (the setting must match the receiver's
+tuning and sideband); that tones_inverted is right (see "navwhisper --guide
+frequencies"); and that the signal is strong enough. Test the setup on a
+recording that you know is good with --wav.
+
+
+JUNK WHEN NO STATION IS SENDING
+
+Between transmissions the decoder may print rubbish made from noise, and a
+steady tone near the NAVTEX tones, such as a radio beacon, can do the same.
+This is normal. The rubbish has a low signal quality, so sort it out with
+the quality in the text log or the database (see "navwhisper --guide
+output").
+
+
+QUIET MODE PRINTS NOTHING
+
+That is what it is for. The logs are written, and errors and warnings still
+appear. It needs log_dir or db_file.
+
+
+A WARNING ABOUT A DIFFERENT FREQUENCY
+
+"... was last used for 490 kHz but this run is labelled 518 kHz" means that
+db_file points at a database used for another frequency. Check the profile.
+The run goes ahead, so stop it if the database is wrong.
+
+
+DATABASE OR LOG PROBLEMS
+
+If a write fails, NavWhisper tries again once. If that fails too, it
+switches that output off with a warning and decoding carries on with the
+others. A database on a network or cloud-synced drive may be refused or
+behave badly: use a local disk. If the disk is full, free some space and
+restart.
+
+
+AUDIO OVERRUN WARNINGS, OR THE INPUT STOPPED
+
+See the end of "navwhisper --guide audio".
+
+
+A RECORDING IS REFUSED, OR ENDS EARLY
+
+"the sample rate is 44100 Hz, but only 48000 Hz is supported" means just
+that: recordings at other rates cannot be decoded yet, so record or convert
+the file at 48000 Hz.
+
+"the file ended early or is damaged" means that the WAV file is cut short.
+NavWhisper decodes as much as there is, then reports the problem and stops
+with exit status 1.

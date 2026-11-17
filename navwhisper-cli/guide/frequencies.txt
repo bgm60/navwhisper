@@ -1,0 +1,53 @@
+FREQUENCIES
+
+NAVTEX is broadcast on a few radio frequencies. They all use the same
+signal: 100 baud frequency shift keying with a shift of 170 Hz. So NavWhisper
+decodes them all in the same way, from the receiver's audio, and it never
+needs to know the radio frequency.
+
+
+THE FREQUENCY LABEL
+
+The frequency setting (or --frequency) is only a label. With
+frequency = 518 the logs say "518 kHz": the console shows "Frequency: 518
+kHz" when decoding starts, the text log header has a "# Frequency:" line, and
+the database table run_info records it. Nothing is tuned, and decoding is
+the same with any label or none.
+
+The label is accepted for any positive number of kHz. NavWhisper knows the
+frequencies below; for any other value it prints a warning and uses the label
+as given, so a frequency that is not on the list can still be logged.
+
+
+THE KNOWN FREQUENCIES
+
+  518 kHz     The international NAVTEX service. Broadcasts are in English.
+              Every station sends on this one frequency, each in its own
+              10-minute time slot in a four-hour cycle.
+  490 kHz     National NAVTEX, usually in the local language of the country
+              that sends it (some countries send English on it too).
+  4209.5 kHz  National NAVTEX on HF, which is much less used.
+  424 kHz     A local-language service on a nationally assigned frequency,
+              Japanese.
+  486 kHz     Another nationally assigned frequency, Chinese.
+
+The message format is the same on all of them, so every message begins with
+ZCZC and a header. The station letters on 490 and 4209.5 kHz are not the same
+service as the letters on 518 kHz, so the same letter can mean different
+stations on different frequencies.
+
+
+SETTING UP THE RECEIVER
+
+NavWhisper needs the two tones in the receiver's audio at centre_freq (1700
+Hz unless you change it) plus and minus 85 Hz. With the receiver in upper
+sideband the dial reads the NAVTEX frequency minus centre_freq: 1.7 kHz
+lower with the default centre, so 516.3 kHz for 518 kHz. In lower sideband it
+reads 1.7 kHz higher.
+
+Changing the sideband swaps the two tones. If you can see or hear that the
+signal is there, but the text is all rubbish, set tones_inverted = true (or
+false again if it was true) and try once more.
+
+Use one profile and one database for each frequency, and one NavWhisper
+running for each, with its own audio input. See "navwhisper --guide start".

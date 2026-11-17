@@ -1,0 +1,793 @@
+NavWhisper fragment finder
+database       D:\Radio\Logs\490kHz.db
+lines scanned  7541 of 255821
+words learnt   3704 from the log (quality 40+, seen 3+ times); 1804 words from my_words.txt (6 entries skipped: under 5 letters, or not only letters)
+candidates     102 lines in 77 blocks (min hits 2, sorted by time)
+
+">" = the other reading looks better; the line under it is that reading, ^ marks the improved words.
+
+=== 2026-11-08 16:42:00 to 16:42:24   1 candidate   best 2
+  248571  16:42:00  q=33   1. EXERCICE DE TIR
+  248572  16:42:03  q=38    DU 090700 UTC NOV 26 AU 090900 UTC NOV 26
+> 248573  16:42:10  q=35    TIRS DANS LA ZONE D16B ARMNRIQUE (':-453 ~4+990)~ DELIMITEE PAR: 
+                            584' ~-,' )- +9,3 ~QY? -4.,48173 KSCARTE ~RZOOPL~ ~3)8.8533 0-4C 
+                                                             ^^^^^^^
+  248574  16:42:20  q=12    46-5~.==M, 003-48.#5~2 
+  248575  16:42:24  q=4     ~6-90.00'~9(:2--87:70~
+
+=== 2026-11-08 16:46:31 to 16:46:59   1 candidate   best 4
+  248629  16:46:31  q=86   AVURNAV BREST 402/26
+  248630  16:46:33  q=83   CANTABRICO - CASQUETS - FINISTERRE - IROISE - OUESSANT - PAZENN - ROCHEBONNE - SOLE - YEU
+> 248631  16:46:49  q=74   ))-58, 3, =8~7374
+                           LLATIN EN VI~UEUR
+                           ^^^^^^    ^^^^^^^
+  248632  16:46:51  q=71   1. AVURNAV BREST EN VIGUEUR LE 291407 UTC OCT 26 :
+  248633  16:46:59  q=63    347/26, 370/26, 401/26 ET CE MSG
+
+=== 2026-11-08 17:03:10 to 17:03:23   2 candidates   best 6
+  248666  17:03:10  q=4    -~-= ,4 2966/2~=5
+  248667  17:03:13  q=5    YOLRAGZL CONTINENTAL -(~:9-~- '79
+> 248668  17:03:19  q=11   - 7~9458.-9
+                           A U~ORTIMAO
+                             ^^^^^^^^^
+> 248669  17:03:20  q=6    43178'859' 9~
+                           REQUISITOS O~
+                           ^^^^^^^^^^
+  248670  17:03:22  q=9    '?~
+  248671  17:03:23  q=8    ~-,=- .-48
+
+=== 2026-11-08 17:03:25 to 17:03:42   2 candidates   best 10
+  248673  17:03:25  q=4    5) BAR~A N~GUTICAZ - 
+  248674  17:03:29  q=12   #:9
+> 248675  17:03:29  q=10   '0 89,-~-'
+                           SP IONA~AS
+                              ^^^^^^^
+  248676  17:03:31  q=4    ?-#4- ~( ~-~-5- ?:?-3(~~?3' ~3
+> 248677  17:03:35  q=4    :9.048.3,59.8,~34 9~8- ?12
+                           COMPRIMENTOMIN~ER O~IA BQW
+                           ^^^^^^^^^^^^^^^^^
+  248678  17:03:39  q=11   METIOS.
+  248679  17:03:42  q=6    NNNN
+
+=== 2026-11-08 17:04:08 to 17:04:19   1 candidate   best 3
+  248687  17:04:08  q=16   OESTE
+  248688  17:04:09  q=11   REQUCSITOS DE ~#-,:- 
+> 248689  17:04:12  q=14   -4858.-
+                           ARITIMA
+                           ^^^^^^^
+  248690  17:04:14  q=8    09NOV A 137,~=26, ENTRE AS ~700  3
+  248691  17:04:19  q=20   -' 190~ HORAS LOCAIS, REALIZA-SE
+
+=== 2026-11-08 17:05:07 to 17:05:18   1 candidate   best 6
+  248705  17:05:07  q=4    ANAV NR 2465/#+
+  248706  17:05:10  q=9    =
+> 248707  17:05:10  q=8    ~09457~-) :9,~-43 5-) + COHTAU
+                           ~PORTU~AL CON~ARE TAL Z :9~5-7
+                           ^^^^^^^^^ ^^^^^^^
+  248708  17:05:15  q=11   TOESTE JA ERLCEIRA
+  248709  17:05:18  q=21   REQUISITOS DE SEGURANCA MARITIMA
+
+=== 2026-11-08 17:06:04 to 17:06:31   2 candidates   best 4
+  248723  17:06:04  q=26   SIA 078E 08NOV26, DAS 0700 AHS
+  248724  17:06:09  q=17   1800 HORAS LOCAIS,PROVA DE
+> 248725  17:06:14  q=18   M'~- ) '3~78,53 -43-:
+                           .S~A L SE~UINTE AREAC
+                                  ^^^^^^^^
+  248726  17:06:17  q=10   37-04.0N
+  248727  17:06:19  q=14   . 0=8-36.5Y~
+  248728  17:06:21  q=18   37-00.0N XX PPIZERMTW
+> 248729  17:06:24  q=23   55('9~8:85-(-''3 33'~7-4~9 .
+                           TTKSO~ICITAKASSE EES~UAR~O M
+                                            ^^^^^^^^^
+  248730  17:06:30  q=23   CNNN
+  248731  17:06:31  q=21   JWWWE~~~W
+
+=== 2026-11-08 17:07:15 to 17:07:28   1 candidate   best 5
+  248746  17:07:15  q=15   LOCAIS,  ~A~IZA-SE REGATADT VELA
+  248747  17:07:20  q=19   NO JSTUADIO EO RIH
+> 248748  17:07:23  q=8    TEJO.SOLICITA-'3 43'~7-4~9:
+                           53#9M'9)8:85-ASE RES~UAR~OC
+                                            ^^^^^^^^^^
+  248749  17:07:28  q=17   =
+  248750  17:07:28  q=15   ~
+
+=== 2026-11-08 17:43:38 to 17:44:00   1 candidate   best 2
+  248904  17:43:38  q=28   VESTFJARDAMIDUM:
+  248905  17:43:41  q=36    NA OG A 3-8 M/S, EN 5-13 SEINT I KVOLD. LAEGIR I FYRRAMALIS, 
+> 248906  17:43:51  q=16   3, ~3,~74 8 '= 10-15 ANNAD KVOLD.
+                           EN ~EN~UR I SV QPAQT -,,-~ (=9)~M
+                              ^^^^^^
+  248907  17:43:57  q=35   NORDVESTURMIDUM:
+  248908  17:44:00  q=28    N 3+8 M/S, EN NA 8-13 SEINT I KVOLD. LAEGIR UM HADEGI A MORGUN, EN GENGUR I SV 8-13 ANNAD KVOLD.
+
+=== 2026-11-08 18:01:29 to 18:01:48   1 candidate   best 4
+  249031  18:01:29  q=1    )5~~.:~(-(4~~ (6~1~24~-~#9=#=:~~~~ #~9~~.~ZMO~A!I~~Z~S
+  249032  18:01:43  q=27   K~~=:~~~
+> 249033  18:01:43  q=27   ,9~ ?2.7(5~~-~3) )8.85-~- 094:
+                           NO~ BWMUKT~~A~EL LIMITA~A PORC
+                                            ^^^^^^^^
+  249034  18:01:44  q=24   37-13.00N 001-15.00W
+  249035  18:01:48  q=14   36-56.00
+
+=== 2026-11-08 18:03:01 to 18:03:22   2 candidates   best 6
+  249062  18:03:01  q=22   PKW~FX~USEN CURSO, KI43,~+TA
+  249063  18:03:06  q=11   OLA Y 
+> 249064  18:03:07  q=19   A~CELONA, INCOUY~2? 3'5-:89,3' ~~ )~ 9-
+                           -~:3)9,-N 8,:976~WB ESTACIONES ~~ L~ OA
+                                               ^^^^^^^^^^
+  249065  18:03:13  q=10   8- +3 0-).- ~3 0-))9~~-#.~~~/ +
+> 249066  18:03:17  q=8    +8:85- 43'~7-4~9 ~(71MN:
+                           ZICITA RES~UAR~O ~KUQ.,C
+                           ^^^^^^ ^^^^^^^^^
+  249067  18:03:22  q=9    NNNN
+  249068  18:03:22  q=16   ~S~AAAAAA~W~ODAWD
+
+=== 2026-11-08 18:11:20 to 18:11:37   1 candidate   best 16
+  249112  18:11:20  q=22   ~+42-=~48717~0=3,5
+  249113  18:11:23  q=12   28)) :-94689~
+> 249114  18:11:25  q=12    - 53:~,8:-) 3/0348.3,5-589,
+                            A TEC~NICAL EXPERIMENTATION
+                              ^^^^^^^^^ ^^^^^^^^^^^^^^^
+  249115  18:11:29  q=20   '~8008,~-YISHING-ANCHOJAGE AND ANYUS~TNACEKXDU~J~NW~~E~
+  249116  18:11:37  q=4    Z ~~KUBO~
+
+=== 2026-11-08 18:13:21 to 18:13:36   2 candidates   best 11
+  249147  18:13:21  q=0    28)) :-4)6 
+  249148  18:13:23  q=17   7= . )8
+> 249149  18:13:24  q=9    -46 -:58=856
+                           ARY ACTIVITY
+                               ^^^^^^^^
+> 249150  18:13:26  q=22   ',8008,~ ~8'~8,~ -,:~94-~~ -,~ -~3)6 '74~-03/UMD RQATDJ
+                           SNIPPIN~ ~IS~IN~ ANC~ORA~~ AN~ A~ELY SUR~APEX7.~ 41-5~#
+                           ^^^^^^^^ ^^^^^^^ ^^^^^^^^^           ^^^^^^^^^^^
+  249151  18:13:34  q=1    U~CTIV~BY~~~ DA
+  249152  18:13:36  q=6    ~~ROUS
+
+=== 2026-11-08 18:24:11 to 18:24:23   1 candidate   best 6
+  249263  18:24:11  q=16   ~799~~~9,+/2~#.~7.87.=7-
+  249264  18:24:15  q=8    -~.
+> 249265  18:24:15  q=8    0OCDJS SW 2 A #,5 M,  -7.3,5-,~9 
+                           P9:~#' '2 W - JNT .N  AUMENTAN~O 
+                                                 ^^^^^^^^^^
+  249266  18:24:18  q=20   ~?-+~-).3~5~ 0-#- ) ZK5 M NA 
+  249267  18:24:23  q=13   QAITE
+
+=== 2026-11-08 18:26:29 to 18:26:40   1 candidate   best 3
+  249328  18:26:29  q=2    -~~20
+  249329  18:26:30  q=7    MILLAZ MA POSTA ENTJE~A FOZ D
+> 249330  18:26:34  q=12    ~LRIO MINHO E O ~ABO S.~=8:3,53
+                            ~)489 .8,~9 3 9 ~-?9 'M~VICENTE
+                                                 ^^^^^^^^^^
+  249331  18:26:39  q=5    9-6
+  249332  18:26:40  q=12   +
+
+=== 2026-11-08 18:45:15 to 18:45:28   1 candidate   best 6
+  249560  18:45:15  q=28   ~SAI~ 103- STA AEBALKANIA
+  249561  18:45:19  q=12   MEROI ~
+> 249562  18:45:20  q=22   ~0:9~,9,8 .3/48 09 (,93.?4896 16 UTC
+                           ~PCO~NONI MEXRI PO KNOEMBRIOY QY 75:
+                                     ^^^^^    ^^^^^^^^^^
+  249563  18:45:26  q=21   THJLA~SA KMTHIRON
+  249564  18:45:28  q=36   A DA 6 KA~ N TOY 36.00 6
+
+=== 2026-11-08 18:48:42 to 18:48:59   1 candidate   best 4
+  249610  18:48:42  q=6    QEM MARKIVANTSKIY NOJTH~R
+  249611  18:48:46  q=10    45-15-26N 036-45-36E
+> 249612  18:48:50  q=0    4. /5-,-,'(8~ ~8:~? '975~34, 45-12+5-57N 036-46-17E
+                           RM XTANANSKI~ ~IC~B SOUT~ERN RTAQWZTATU, PEYARYAQU3
+                                               ^^^^^^^^
+  249613  18:48:58  q=15   NNNN
+  249614  18:48:59  q=19   T
+
+=== 2026-11-08 18:52:58 to 18:53:06   1 candidate   best 4
+  249673  18:52:58  q=21   ~~WWWW~~J~A~ZJZC OA6
+  249674  18:52:58  q=21   ~080630 UTC MAM 26
+> 249675  18:53:00  q=28   COASTAL WAR~IN 5-~-,49~ 107
+                           :9-'5-) 2-4~8, TA~ANRO~ QPU
+                                          ^^^^^^^^
+  249676  18:53:04  q=23   PORT TEMRYUK
+  249677  18:53:06  q=38   DREDGING OPERATIONS~ BY DREDGER SOMMERS IN WATER AREA BOUNDED BY
+
+=== 2026-11-08 19:03:16 to 19:03:37   1 candidate   best 3
+  249810  19:03:16  q=17    (VARTE FR35:7)
+  249811  19:03:18  q=15    NAVIG~EE AVEC PRUAESCE
+> 249812  19:03:22  q=13   2. ?-,,7)34 :~ .'~ )3 091759 QTC NOV 2~NNNN
+                           WM BANNULER C~ MS~ LE POQUTO 15: ,9= W~,,,,
+                              ^^^^^^^^
+  249813  19:03:29  q=17   ~Q~~A~~
+  249814  19:03:37  q=33   ~Q~~AW~UZCZC SA66
+
+=== 2026-11-08 19:05:47 to 19:06:02   1 candidate   best 3
+  249842  19:05:47  q=26   AVURNAV TOULON 791/26
+  249843  19:05:49  q=34   LION - PORT DE PORT LA NOUVELLE
+> 249844  19:05:54  q=15   MODIFICATIONS D'~-8~3' - 9- ~-=8~~589,
+                           .9~8~8:-589,' ~S~AI~ES A OA ~AVI~~TION
+                                         ^^^^^^^^      ^^^^^^^^^^
+  249845  19:06:00  q=14   1. FEU ETEINT
+  249846  19:06:02  q=30    FE
+
+=== 2026-11-08 19:07:09 to 19:07:16   1 candidate   best 2
+  249875  19:07:09  q=14   ZKUEN~V TOUIM~~ 82~-6~
+  249876  19:07:11  q=10   7=49=5,(3
+> 249877  19:07:12  q=0    54-=-7
+                           TRAVAU
+                           ^^^^^^
+  249878  19:07:14  q=15   KQM DOCD A~IO
+  249879  19:07:16  q=22   S
+
+=== 2026-11-08 19:09:32 to 19:09:42   1 candidate   best 5
+  249896  19:09:32  q=0    ~WUASJ~W~K~AZQP~IZCZC OA3-5
+  249897  19:09:32  q=0    71//?6 =75: 9:5 2 
+> 249898  19:09:34  q=5     7:9-+5-) 2--,8,~55-~-,49~ 1?7
+                            UCOAZTAL WAANIN~TTA~ANRO~ QBU
+                                     ^^^^^^^^^^^^^^^^
+  249899  19:09:39  q=8    FA~C!BNSFIY STCWI
+  249900  19:09:42  q=9    PSPECIAL LIZH ~UAVBUOY 45-19-10N 036-32~42E  N~IT
+
+=== 2026-11-08 19:42:12 to 19:42:42   1 candidate   best 3
+  250131  19:42:12  q=28   W~
+  250132  19:42:12  q=30   XGKKFALE:  SUD 6 CO! OVW RINFORZI DA S0#~.#0~9943
+> 250133  19:42:21  q=47   ,94~3'5 -ISOLATI TEMPORALI -VISIBILITAXS BUONA LOCALMENTE DISCRETA
+                           NOR~EST A8'9)-58 53.094-)8 A=8'8?8)85-/' ?79,- )9:-).3,53 ~8':435-
+                           ^^^^^^^
+  250134  19:42:31  q=64   -MOLTO MOSSO SETTORE EST / TENDENZA: SUDOVEST 4 -TEMPORALI SETTORE
+  250135  19:42:42  q=70   EST.
+
+=== 2026-11-08 19:43:14 to 19:43:36   1 candidate   best 4
+  250139  19:43:14  q=56   EST.
+  250140  19:43:15  q=55   4. TENDENZA DALLE ORE 18/UTC DI DOMANI
+> 250141  19:43:21  q=67   IONIO S?5489,-)3: SUDOVEST 1 MARE 3/SUDEST 4 MARE 3/SUDOVEST 3
+                           89,89 'BTRIONALEC '7~9=3'5 Q .-43 EX'7~3'5 R .-43 EX'7~9=3'5 E
+                                 ^^^^^^^^^^^
+  250142  19:43:32  q=64   MARE 3/SUD 3 MARE 3.
+  250143  19:43:36  q=28   IONIO MERIDIONALOVEST 3 MARE 3/SUDOVEST 4 MARE 3/SUDOVEST MARAV
+
+=== 2026-11-08 20:05:03 to 20:05:21   1 candidate   best 4
+  250304  20:05:03  q=26   A ~AHPMWPMYYAN
+  250305  20:05:05  q=28   CANAOIA
+> 250306  20:05:06  q=30   TRA~AYZJMDFWYZZY~~+#.20!/~~ :0.~+2~~~+.20=28:5 26 A #,9= ~6, -43-' ~3)8.85H~O 
+                           54-~-6+#.~~26++6~~ZJMWP!X~~ CPM~ZW~~~ZMWPVWICT WY - JNOV ~YN AREAS ~ELIMIT~~9 
+                                                                                        ^^^^^ ^^^^^^^^^^
+  250307  20:05:20  q=38   A
+  250308  20:05:21  q=34   28-06,60N 15-24,77~2
+
+=== 2026-11-08 20:08:59 to 20:09:13   1 candidate   best 2
+  250355  20:08:59  q=11   ZA
+  250356  20:08:59  q=15   S~NMHCRK Y~W~ZXBFBDNH~XWP~FAFFA433:7''6DB~Y C#/)~'2~6~
+> 250357  20:09:08  q=13   8(-4-~7=~
+                           IKARA~UV~
+                           ^^^^^^^^^
+  250358  20:09:09  q=12   ~6:'7#??79)0957=0#~~=:
+  250359  20:09:13  q=12   41=)? +=+42+#~
+
+=== 2026-11-08 20:40:24 to 20:40:53   1 candidate   best 10
+  250634  20:40:24  q=46   082040 UTC NOV 26
+  250635  20:40:28  q=39   MONDOLFO RADIO
+> 250636  20:40:30  q=40   PREVISIONI METEOROLOGICHE PER IL M+85344-,39 3.3''3 ~-) :3,549 .3539 ~8 49.- -))3 943 18/UTC DEL 08/11/2026
+                           043=8'89,8 .353949)9~8:~3 034 8) .ZITERRANEO EMESSE ~AL CENTRO METEO ~I ROMA ALLE ORE QIX75: ~3) PIXQQXWPWY
+                                                            ^^^^^^^^^^^ ^^^^^^     ^^^^^^ ^^^^^
+  250637  20:40:46  q=35   E VALIDE FINO ALLE ORE 06/UTC DEL 09/11/2026
+  250638  20:40:53  q=36   1. AVVISI:
+
+=== 2026-11-08 20:41:33 to 20:41:54   1 candidate   best 7
+  250645  20:41:33  q=40   AREA D'INSTABILITA' SUI MARI MERIDIONALI ITALIANI. PIZZLP DI 10#0
+  250646  20:41:44  q=28   PA S~T  YH~
+> 250647  20:41:46  q=14   ~M+ 9::8~3,5-)3. PRESS~O~PMWFM
+                           ~.Z OCCI~ENTALEM 043''~9~0.2~.
+                               ^^^^^^^^^^^^
+  250648  20:41:51  q=14   C~U KHPA SUL MAR DI
+  250649  20:41:54  q=15   ZSKAV~C~~FG~JESGEUBWB~~~~
+
+=== 2026-11-08 20:43:15 to 20:43:28   1 candidate   best 2
+  250670  20:43:15  q=23   +~3:  ~WH~KV CON 
+  250671  20:43:18  q=23   OCALI  INCORZI ZA SUDAS7
+> 250672  20:43:22  q=29   :-,-)3
+                           CANALE
+                           ^^^^^^
+  250673  20:43:23  q=30   S!OTRANTO -PARZIALMENTE NUVOLOH
+  250674  20:43:28  q=31   TQQZW 
+
+=== 2026-11-08 21:03:50 to 21:04:13   1 candidate   best 9
+  250815  21:03:50  q=67   22N30W/ 26N20W/ 30N16W/ 40N13W/
+  250816  21:03:57  q=68   45N14W/ DESLOCAMENTO ENE/ 25KT/
+> 250817  21:04:03  q=73   58=8~-~3 .9~34-~- - ~9453.
+                           TIVI~A~E MO~ERA~A A ~ORTEM
+                           ^^^^^^^^ ^^^^^^^^   ^^^^^^
+  250818  21:04:07  q=74   LINHA DE INSTABILIDADE/ 29N24W/
+  250819  21:04:13  q=65   33I
+
+=== 2026-11-08 21:21:56 to 21:22:25   1 candidate   best 3
+  250909  21:21:56  q=56   3. PREVISIONE VALIDA FINO ALLE ORE 06/UTC DEL 09/11/2026 E TENDENZA PER LE 12 ORE SUCCESSIVE:
+  250910  21:22:11  q=48   TIRRENO SETTENTRIONALE: VARIABILE 2 -LOCALI PIOVXVISIBILITA'
+> 250911  21:22:21  q=24   BUONA ~8.8,7+)
+                           ?79,- ~IMINUZL
+                                 ^^^^^^^^
+  250912  21:22:24  q=40   6~~=,34~7.ZXB
+  250913  21:22:25  q=54   MOSSO / TENDENZA: SUD 2 -LOCALI PIOGGE.
+
+=== 2026-11-08 21:24:21 to 21:24:22   1 candidate   best 3
+  250925  21:24:21  q=8    MJQI~#3~18.1~+~(-63/~
+  250926  21:24:21  q=8    )~
+> 250927  21:24:21  q=8    3+64 '7~9=3'
+                           EZYR SU~OVES
+                                ^^^^^^^
+  250928  21:24:22  q=17   ~
+  250929  21:24:22  q=12   ~. TEMOT~ZA OZ?~1~+~8#~:82~~~5~ZCU~KWC
+
+=== 2026-11-08 21:46:25 to 21:47:05   2 candidates   best 6
+  251009  21:46:25  q=49   FRAM A KVOLD.
+  251010  21:46:28  q=39   SUDAUSTUIDJUPI:
+> 251011  21:46:30  q=48    SV 5-13 M/S~=-''-,-TIL. SNRNVFSSOMFM~
+                            '= TAQE .X'~VASSANA58)M ',4,=~''9.~.~
+                                    ^^^^^^^^^^^^^^^
+  251012  21:46:37  q=44   M
+  251013  21:46:38  q=48   ~V~ A MORGUN, EN SV 8-13
+  251014  21:46:42  q=52   S- OG A-TIL FRAM A KVOLD.
+  251015  21:46:47  q=44   SUDURDJUPI:
+> 251016  21:46:49  q=42    SV 8-13 M/S, EN HAEGAIV-TIL. N-LAEG ATT 3-81~644-.-)8~, EN
+                            '= IAQE .X'N 3, ~-3~-8=A58)M ,A)-3~ -55 EAIQ~YRRAMALI~N 3,
+                                                                    ^^^^^^^^^^^^^^^
+  251017  21:47:01  q=50   8-13 SEINT A MORGUNFCV=0~2
+  251018  21:47:05  q=51   ~4,(IPI:
+
+=== 2026-11-08 22:02:59 to 22:03:31   2 candidates   best 3
+  251119  22:02:59  q=18   !~+.6+,-!:~~~)61~61-?434-~!~61~('3 3 A 5 EN EL ESTE DURANTE LA TARDE Y ROLAND
+  251120  22:03:09  q=38   ' 9
+> 251121  22:03:10  q=36    5-4~3 6 49)-,~
+                            TAR~E Y ROLAN~
+                            ^^^^^   ^^^^^^
+  251122  22:03:10  q=36   +1~1
+> 251123  22:03:10  q=36   =)~~~6)~?1)- .-,-,-. MAREJADILLA O MAREJADA. ALGUN AGUACERO EN EL
+                           VL~~~YL~BQLA MANANAM .-43#-~8))- 9 .-43#-~-M -)~7, -~7-:349 3, 3)
+                                        ^^^^^^^
+  251124  22:03:20  q=35   OESTE7-+ONGL~LEARES: COMPONE TE S 2 A 4, LOCALMENTE 5, TEMPORALMENTE
+  251125  22:03:31  q=48   VARIABLE. RIZADA A MAREJADILLA. ALGUN AGUACERO. REGULAR.
+
+=== 2026-11-08 22:21:41 to 22:21:48   1 candidate   best 6
+  251239  22:21:41  q=23   ZK~NZX~
+  251240  22:21:42  q=22   DOHO~~DZXGV~AVZ~K~~
+> 251241  22:21:43  q=25   ~:(~~-,:~94-~3 )-,+8,~ 9, 2-534 -,~ ~)40
+                           ~CK~~ANC~ORA~E LANZIN~ ON WATER AN~ ~LRP
+                           ^^^^^^^^^^^^^^            ^^^^^
+  251242  22:21:48  q=22   1
+  251243  22:21:48  q=22   ~~~~
+
+=== 2026-11-08 22:22:02 to 22:22:17   1 candidate   best 2
+  251249  22:22:02  q=19   .#=~.9~8+/
+  251250  22:22:03  q=11   7~~8=#:)~~0
+> 251251  22:22:05  q=22   8~,~?~.7/)0~~~+~'-/~-!2 9# 0-4-))~) 46~~3~ 2N FROM NORTHQAND QARALLEL 4=-3
+                           I~N~B~MUXLP~~~Z~SAX~A!W OJ PARALL~L RY~~E~ W, ~49. ,945~1-,~ 1-4-))3) RVAE
+                                                      ^^^^^^^^
+  251252  22:22:16  q=37     FRZ
+  251253  22:22:17  q=47   SOUTH EXCEPT !WLL~O
+
+=== 2026-11-08 22:22:22 to 22:22:46   2 candidates   best 7
+  251255  22:22:22  q=28   ~MYVVE~SE~S AND BOATAAAZ' 23)) -'
+  251256  22:22:28  q=20   VESSELS TRANSITINGUHW~
+> 251257  22:22:31  q=25   QM~HM~PKK~T!QTKK~# ~-842-6' -,~
+                           1.~~.~0((~5!15((~J ~AIRWAYS AN~
+                                              ^^^^^^^^
+> 251258  22:22:36  q=21   43:9..3,~3~ 4.~~6)1
+                           RECOMMEN~E~ RM~~YLQ
+                           ^^^^^^^^^^^
+  251259  22:22:39  q=33   5!ZU~ES THNO~AQAUGH KERCHENSKIYVST!AIT OR BOUNDING FOR PORTA
+  251260  22:22:46  q=36   IM ~GRA!KIY STRAIT WITH PERMISN OF BORDER SERVAAA~ ENTRANCE
+
+=== 2026-11-08 22:24:05 to 22:24:37   1 candidate   best 14
+  251274  22:24:05  q=48   E~OP~E IN
+  251275  22:24:07  q=49   WATER AND OTHER ACTIVITIES THRU 212100 UTC NOV 26 !AEMPORARILY
+> 251276  22:24:17  q=48   WA~HPYZIF IN AREA BOUNDED BY PARALLEL 46-42N FROM NORTH WVHPARALLEL 45-05N FROM AAZ~ 3/:305 47''8-, ~3~34-589, ,-=6 =3''3)'
+                           2-~~06+8~ 8, -43- ?97,~3~ ?6 0-4-))3) RYARW, ~49. ,945~ 2=~0-4-))3) RTAPT, ~49. --+~ EXCEPT RUSSIAN ~E~ERATION NAVY VESSELS
+                                                                                                                ^^^^^^ ^^^^^^^ ^^^^^^^^^^      ^^^^^^^
+  251277  22:24:36  q=46   AND BOW
+  251278  22:24:37  q=43   AQZWLL AS VESSELS TRANLAY ZURING DAYLIAAWKHCDZCZS ALONG
+
+=== 2026-11-08 22:25:52 to 22:26:03   1 candidate   best 7
+  251301  22:25:52  q=32   BFJFYSSWFSAJ-#~''#6
+  251302  22:25:53  q=29   COASTAL WARNING TAGANROG 238
+> 251303  22:25:57  q=23   7(34:~3,'(86 '5420
+                           UKERC~ENSKIY STRWP
+                           ^^^^^^^^^^^^
+  251304  22:26:00  q=17   ~/~~7##~7-6)
+  251305  22:26:03  q=18    5)5~'~'+''7#~(842: 
+
+=== 2026-11-08 22:46:33 to 22:46:44   1 candidate   best 2
+  251408  22:46:33  q=18   #~##?EK~#~3~/::=,,5..~~?9.?:,#2~1~=1)1~6#~#37#~~+#7~~MB?~ /.
+  251409  22:46:41  q=22   -3
+> 251410  22:46:42  q=25   !~-=8~-!8
+                           !~AVI~A!I
+                           ^^^^^^^^^
+  251411  22:46:43  q=11   ,
+  251412  22:46:44  q=6    TEM=
+
+=== 2026-11-08 22:49:22 to 22:49:42   1 candidate   best 2
+  251473  22:49:22  q=6    .34(~' 8+'~(~8~~?-~~~#6~~.299~96 +~8
+  251474  22:49:28  q=16    ,
+> 251475  22:49:28  q=8    45~34, ~6-~9.0N~~~~#~+~+~~ ~06=0~~(#3~ 9(1:4~KH GRALC~RR~~OT~AX! A~OPUZ~K~~~
+                           RT~ERN ~YA~OMP,~~~~J~Z~Z~~ ~PYVP~~KJE~ OKQCR~(~ ~4-):~44~~95~-/! -~907+~(~~~
+                           ^^^^^^
+  251476  22:49:40  q=15   MFOYHDOWMFZ
+  251477  22:49:42  q=21   2 46-?' 0
+
+=== 2026-11-08 23:42:11 to 23:42:20   1 candidate   best 3
+  251843  23:42:11  q=45   ~~O~C~~R
+  251844  23:42:11  q=45   ~~TFD~X~U.('#!~(~-?0~/(~#+
+> 251845  23:42:11  q=38    ~3,34-) - )-' 12 UTC DEL DOMINGO 8 Y ~KOZUC~O~~M
+                            ~ENERAL A LAS QW 75: ~3) ~9.8,~9 I 6 ~(9+7:~9~~.
+                            ^^^^^^^
+  251846  23:42:19  q=15   ~VE~ 
+  251847  23:42:20  q=14   ~~~PUZ~O~~
+
+=== 2026-11-08 23:42:22 to 23:42:44   1 candidate   best 3
+  251849  23:42:22  q=10   ~051~~
+  251850  23:42:23  q=10   ~~
+> 251851  23:42:37  q=66   ~P~~~~~~~~U~B~BA~~~~U~~(.~0~~~#!+- 8?348:-.
+                           ~0~~~~~~~~7~?~?-~~~~7~~KM~P~~~J!ZA IBERICAM
+                                                              ^^^^^^^^
+  251852  23:42:38  q=63   ANTICICLON EN CENTROEUROPA 1030.
+  251853  23:42:44  q=81   PREDICCION VALIDA HASTA LAS 20:00 UTC DEL LUNES 09 DE NOVIEMBRE.
+
+=== 2026-11-08 23:55:17 to 23:55:47   4 candidates   best 9
+  251982  23:55:17  q=56   UKRAINE COASTAL NING 109/2-2 ODESA-NAVTEX
+  251983  23:55:26  q=49   NORTHWESTERN PAKYHVO~ BLACK SY
+> 251984  23:55:31  q=54   -553,58
+                           ATTENTI
+                           ^^^^^^^
+  251985  23:55:32  q=51   ~1
+> 251986  23:55:33  q=50   19~ 59 -)) =3''3)'
+                           QO~ TO ALL VESSELS
+                                      ^^^^^^^
+> 251987  23:55:35  q=47   9~~8:8-)- 8,~94.-589,
+                           O~~ICIALA IN~ORMATION
+                                     ^^^^^^^^^^^
+> 251988  23:55:39  q=45   :--'3' 9~ .8'8,~94.-589, '043+~~
+                           CAASES O~ MISIN~ORMATION SPREZ~~
+                                     ^^^^^^^^^^^^^^
+  251989  23:55:45  q=41   ,~ ?6 5~3
+  251990  23:55:47  q=36   ~))~+
+
+=== 2026-11-08 23:56:26 to 23:56:38   1 candidate   best 8
+  252006  23:56:26  q=44   NX/=~
+  252007  23:56:26  q=46   Z.:=1~~B~AFC~U MSI
+> 252008  23:56:28  q=37   PROMULGATIKLBTNMJSSELS SHOUOA~+:+~~ 7'3 8,~94.-589,-
+                           049.7)~-58()?5,.#''3)' '~979-~ZCZ~~ USE IN~ORMATIONA
+                                                                   ^^^^^^^^^^^^
+  252009  23:56:36  q=36   +~7+-53~
+  252010  23:56:38  q=36   ?6 2++ R~2~,.~MZWR~~SA NAVTEX STATIONAW AS
+
+=== 2026-11-08 23:58:31 to 23:58:51   1 candidate   best 3
+  252049  23:58:31  q=0    !SUSMZO~'#~/)~~~~7~2)~I!IC~LR FROC NAVAL FJASTI~L
+  252050  23:58:39  q=32   8
+> 252051  23:58:39  q=20   3 47''8-, ~3~3--589,=2-+~~~-:~4(~:~1~~CGMHDPONHIE~~-3~~~7~7'
+                           E RUSSIAN ~E~EAATIONVWAZ~~~AC~RK~C~Q~~:~.~~09,~83~~AE~~~U~US
+                             ^^^^^^^
+  252052  23:58:47  q=30   ~-534':~~2.046':38,3:.-~~,3
+  252053  23:58:51  q=32   6(.-~+MIC ZONE OF UKRAINE
+
+=== 2026-11-09 00:41:28 to 00:41:42   1 candidate   best 3
+  252410  00:41:28  q=9    ~ONDOLFO ~ZD~O
+  252411  00:41:31  q=2    COSTAVURNAV NRK
+> 252412  00:41:33  q=18   NEU ~~W POV ~45BHG~BOS~9 ~96.-~:8-58:9 - CHIOGGIAV~AQPK
+                           ,37 ~~2 09= ~RT?~~~?9'~O ~OYMA~CIATICO A :~89~~8-=~-10(
+                                                    ^^^^^^^^^^^^^
+  252413  00:41:40  q=0    XXMQVB9459 59))3
+  252414  00:41:42  q=4    8
+
+=== 2026-11-09 00:52:44 to 01:00:26   1 candidate   best 4
+  252506  00:52:44  q=81   TIHO ILI NW 4-12, JOS NOCAS DO 16 CV. PREMA KRAJU DANA I U NOCI U OKRETANJU NA SE 6-16 CV. MORE 2-3. VID. 10-20 KM, UGLAVNOM NOCAS PONEGDJE MOGUCA MANJA OD 1 KM ZBOG MAGLE. PROMJENLJIVO OBLACNO, UGLAVNOM JOS NOCAS MJESTIBFE KISA ILI PLJUSKOVI S GRMLJAVINOM.
+  252507  00:53:24  q=37   JUZNI JADRAN
+> 252508  00:53:26  q=57   NW EY CV. PREMA KRAJU D U SLABLJENJU I OKRETANJU NA SE 4-12 CV. JOS U POCETKU SE 8-1),- (4-#,#3. #7~7 ~9 22 CV. MORE 2-3, JOS NS NA OTVORENOM 3-4. VID. 10-20 KM, UGLAVNOM NOCASNEGDJE MOGUCA MANJA OD 1 KM ZBOG MAGLE. PROMJENLJIVO OBLACNO, UGLAVNOM JOS DO SREDINE DANA MJESTIMICE KISA ILI PLJUSKOVI S GRMLJAVINOM.
+                           ,2 36 :=M 043.- (4-#7 ~ 7 ')-?)#3,#7 8 9(435-,#7 ,- '3 RAQW :=M #9' 7 09:35(7 '3 IAQLNA KRAJNJEM JU~U ~O WW :=M .943 WAEN #9' ,' ,- 95=943,9. EARM =8~M QPAWP (.N 7~)-=,9. ,9:-',3~~#3 .9~7:- .-,#- 9~ Q (. +?9~ .-~)3M 049.#3,)#8=9 9?)-:,9N 7~)-=,9. #9' ~9 '43~8,3 ~-,- .#3'58.8:3 (8'- 8)8 0)#7'(9=8 ' ~4.)#-=8,9.M
+                                                                                                                   ^^^^^^^^
+  252509  00:54:16  q=67   NNNN
+  252510  01:00:26  q=52   ~QC~CKCCCK~VK~KK~KKKU~UAZCZC GA43
+
+=== 2026-11-09 01:03:37 to 01:03:48   1 candidate   best 2
+  252558  01:03:37  q=33   4(CHABIVVPMEY~WX~ BGYD~0QYKFINILTYXYFXQ~AJA'(=:7-(~27+
+  252559  01:03:46  q=31   T~2~~7
+> 252560  01:03:47  q=38   (-~3,53~(0ONFCKJVMV
+                           KA~ENTE~KP9,~:(#=.=
+                           ^^^^^^^^^^^^^^^^^^^
+  252561  01:03:48  q=40   K~N~A
+  252562  01:03:48  q=40   GPMP ZVGC~DIZ).AVISO
+
+=== 2026-11-09 01:06:33 to 01:06:48   1 candidate   best 9
+  252608  01:06:33  q=52   AHS 1700 HORAS LOCAIS,
+  252609  01:06:37  q=48   EXERCICIO CONTRA UAV'S COM USO
+> 252610  01:06:42  q=45    -4.-' )8~384-' '3~78,53
+                            ARMAS LI~EIRAS SE~UINTE
+                            ^^^^^ ^^^^^^^^ ^^^^^^^^
+  252611  01:06:46  q=52   -~43-:
+  252612  01:06:48  q=54   38-18.00N / 008-51.00W
+
+=== 2026-11-09 01:41:44 to 01:42:07   1 candidate   best 2
+  252789  01:41:44  q=85   REYKJAVIK VIA GRINDAVIK 
+  252790  01:41:47  q=91   SIGLINGAVIDVORUN NO. 71
+> 252791  01:41:51  q=86   RAUTT LJOSDUFL FL R 3S I BREIDDALSVIK STADSETNING 64 47.15N 014 00.76V HEFUR VERID FJ4)-3~~.
+                           4-755 )#9'~7~) ~) 4 E' 8 ?438~~-)'=8( '5-~'35,8,~ YR RUMQT, PQR PPMUY= ~3~74 =348~ ~#RLAE~~M
+                                                                                                              ^^^^^^^^^
+  252792  01:42:06  q=86   S~
+  252793  01:42:07  q=89   ENDUR ERU BEDNIR A SYNA ADGAT.
+
+=== 2026-11-09 01:43:00 to 01:43:26   1 candidate   best 6
+  252802  01:43:00  q=88    SV 5-13 M/S OG RIGNING, HVASSAST A-TIL. DREGUR UR VINDI I KVOLD.
+  252803  01:43:12  q=86   N-LAEG ATT 8-13 A MORGUN.
+> 252804  01:43:16  q=88   ,~-~-~)9-.8~7.:
+                           N~A~A~LOAMI~UMC
+                           ^^^^^^^^^^^^^^^
+  252805  01:43:19  q=85    V 3-8 M/S, EN SNYST I N 3-8 I NOTT.
+  252806  01:43:26  q=87   BREIDAFJARDARMIDUM:
+
+=== 2026-11-09 01:45:05 to 01:45:36   1 candidate   best 9
+  252820  01:45:05  q=86   VESTURDJUPI:
+  252821  01:45:07  q=83    V 3-8 M/S, EN N 5-10 I NOTT. GENGUR I V 5-13 ANNAD KVOLD, HVASSAST N-TIL.
+> 252822  01:45:21  q=87   -3,)-,~''7,~8:
+                           AENLAN~SSUN~IC
+                           ^^^^^^^^^^^^^^
+  252823  01:45:23  q=82    NA OG N 5-13 M/S, EN LAEGIR I NOTT. GENGUR I SV 8-15 UPPUR HADEGI A MORGUN.
+  252824  01:45:36  q=83   NORDURDJUPI:
+
+=== 2026-11-09 02:42:05 to 02:42:37   5 candidates   best 18
+  253251  02:42:05  q=81   PYQRQE UTC NOE 26
+  253252  02:42:07  q=75   STATHMOS IRAKLEIO AR.MIN 1411/26
+> 253253  02:42:12  q=73   ANA8(9 (4858(9 03)-~9'
+                           -,-IKO KRITIKO PELA~OS
+                                  ^^^^^^^ ^^^^^^^
+> 253254  02:42:16  q=73   ,9589-,-59)8(9 (4858(9 03)-~9'
+                           NOTIOANATOLIKO KRITIKO PELA~OS
+                           ^^^^^^^^^^^^^^ ^^^^^^^ ^^^^^^^
+> 253255  02:42:21  q=72   -,-59)8(8 .3'9~89' 
+                           ANATOLIKI MESO~IOS 
+                           ^^^^^^^^^ ^^^^^^^^
+> 253256  02:42:24  q=68   343=,858(3' 34~-'83' ~8- 3~(-5-'5-'8 
+                           EREVNITIKES ER~ASIES ~IA E~KATASTASI 
+                           ^^^^^^^^^^^ ^^^^^^^^     ^^^^^^^^^^^
+> 253257  02:42:29  q=77   609=46:~896 (-)9~896
+                           YPOVRYC~IOY KALO~IOY
+                           ^^^^^^^^^^^ ^^^^^^^^
+  253258  02:42:32  q=69   -09 59 0)989 'ABEILLE MARENGO'
+  253259  02:42:37  q=76   STIN GRAMMH POY ENONEI TA SHMEIA
+
+=== 2026-11-09 02:50:47 to 02:51:14   1 candidate   best 3
+  253355  02:50:47  q=22   YV~ASJYA 26
+  253356  02:50:50  q=30     APO BKXEJQHWX~~ ~#06 ''#~8-~-+/5~~~8,- 
+> 253357  02:50:56  q=23     88)EKTOS PAREVON,  '-==-59~83~24~.2 32~
+                             IIL3(59' 0-43=9,N  SAVVATO~IE~WR~MW EW~
+                                                ^^^^^^^^^^^^^^^^
+  253358  02:51:04  q=4    !N~LSSLA~ALFIHMDI~PN~~EI~~H~V~A~~AE~D3/AGT~V6632'8~~~3'~,(:AQIKGN
+  253359  02:51:14  q=15   K~O~XLMHVCDAD~YRB~K
+
+=== 2026-11-09 03:07:12 to 03:07:31   2 candidates   best 8
+  253473  03:07:12  q=38   TRAVAUX
+  253474  03:07:14  q=31   1. OPERATIZNS SUR U3
+> 253475  03:07:17  q=43    54-=-7/ ~-55344-~3 ~7 :-?)3 '97'-MZ~~
+                            TRAVAUX ~ATTERRA~E ~U CABLE SOUSA.+~~
+                            ^^^^^^^ ^^^^^^^^^^    ^^^^^
+> 253476  03:07:23  q=36   UYV~ WEST PAR OE=843 ?48598) :3,57489,.
+                           76=~ 23'5 0-4 93VIRE BRITOIL CENTURIONM
+                                                ^^^^^^^ ^^^^^^^^^^
+  253477  03:07:30  q=24    LE NAVI 
+  253478  03:07:31  q=30   LYZ~EN SERVICE DU ~8/11/20#~1AU 31~12/2026.
+
+=== 2026-11-09 03:08:56 to 03:09:31   1 candidate   best 2
+  253511  03:08:56  q=43   MWCMCABLE.
+  253512  03:08:59  q=30   INTEGRALITE L'ARRETE PREFECTORAL 411/2026 EST DISPONIBLE SUR LE SITE INTERNET DE LA PJDTURE MARITIME.
+> 253513  03:09:15  q=38   2.,,7)34 :3 .'~ )3 010000 UTC JANQKJWG3(~,+++++++++++++++~,,8~8-~#~+99~5/
+                           WMNNULER CE MS~ LE PQPPPP 75: #-,1(#2~EK~NZZZZZZZZZZZZZZZ~NNI~IA~J~ZOO~TX
+                           ^^^^^^^^
+  253514  03:09:27  q=10   //=~(/.(.CF~~  KC RKI~WCZC OA32
+  253515  03:09:31  q=18   3~11~0 PBZC
+
+=== 2026-11-09 03:44:46 to 03:45:03   1 candidate   best 6
+  253740  03:44:46  q=22   E NE~Z NNA
+  253741  03:44:48  q=37   ~BH1~TUARANNO A
+> 253742  03:44:51  q=43   FMFH~PJMGWFMZJ~MWICUN CAVO9559.-48,9 ,TAREA DELIMITATA DAI SEGUENTI
+                           ~.~~~0#.~2~.+#~.28:7, :-=9OTTOMARINO N5-43- ~3)8.85-5- ~-8 '3~73,58
+                                                 ^^^^^^^^^^^^^^
+  253743  03:45:02  q=48   P:
+  253744  03:45:03  q=10   1. 38 13.144N =15 33.060E
+
+=== 2026-11-09 03:46:00 to 03:46:09   1 candidate   best 2
+  253762  03:46:00  q=0    KSVX
+  253763  03:46:07  q=36   ~OLV
+> 253764  03:46:07  q=36   C~~-~=?~~/2~.900 ~.5 ~-))3 :85-5+ 2
+                           :~~A~VB~~XW~MOPP ~MT ~ALLE CITATZ W
+                                                ^^^^^ ^^^^^^
+  253765  03:46:09  q=39   ~
+  253766  03:46:09  q=27   ~~P!
+
+=== 2026-11-09 03:51:39 to 03:51:54   1 candidate   best 3
+  253818  03:51:39  q=19   .
+  253819  03:51:39  q=17   88(~7~1-03.:0~3
+> 253820  03:51:41  q=14   #2783~,54-,:3/!KPX F~IDONW~CUUOUNT TO/~~49/ -~~~~'.~#~.0~
+                           JWUIE~NTRANCEX!(0/ ~~8~9,2~:7797,5 59X~~ROX A~~~~SM~J~MP~
+                           ^^^^^^^^^^^^^^^^^^
+  253821  03:51:50  q=22   ,~Z~FCIIYHUNYBV~ UFEP~HWO 
+  253822  03:51:54  q=12   TNBW~NYI~PAD
+
+=== 2026-11-09 05:01:26 to 05:01:49   2 candidates   best 9
+  254261  05:01:26  q=56   PORTUGAL CONTINENTAL - COSTA 
+  254262  05:01:30  q=50   OESTE - VILA PRAIA D~ ANCORA
+> 254263  05:01:35  q=53   RZ259' ~3 '3~74-,:- .-4858.-
+                           4+WTOS ~E SE~URANCA MARITIMA
+                                     ^^^^^^^^^ ^^^^^^^^
+  254264  05:01:39  q=25   /21
+  254265  05:01:40  q=24   .+6?+ 2OAF ~A CFECHADA
+> 254266  05:01:44  q=54   VB~ ~3:~-~-.
+                           =?~ ~EC~A~AM
+                               ^^^^^^^^
+  254267  05:01:48  q=36   NNNN
+  254268  05:01:49  q=67   ~~~~U~
+
+=== 2026-11-09 05:02:54 to 05:03:07   1 candidate   best 14
+  254290  05:02:54  q=26   LTAU
+  254291  05:02:54  q=31   ~OPJHPM~A~ESP~SE9
+> 254292  05:02:57  q=42   )3178'859' ~3 '3~74-,:- =-4858.-
+                           LEQUISITOS ~E SE~URANCA VARITIMA
+                           ^^^^^^^^^^    ^^^^^^^^^ ^^^^^^^^
+  254293  05:03:02  q=33   - BARRA ~TIMAS XPCZADA
+  254294  05:03:07  q=39   BARRA FE~.
+
+=== 2026-11-09 05:04:27 to 05:05:01   3 candidates   best 15
+  254318  05:04:27  q=67   PORTUGAL CONTINENTAL - '5- 
+  254319  05:04:32  q=64   93'53
+> 254320  05:04:33  q=58   43178'859' ~3 '3~74-,:- .-4858.-
+                           REQUISITOS ~E SE~URANCA MARITIMA
+                           ^^^^^^^^^^    ^^^^^^^^^ ^^^^^^^^
+  254321  05:04:38  q=71   09NOV A 13NOV26, ENTRE AS 0700 E
+> 254322  05:04:44  q=73   AS 1900 HORAS LOCAIS, REALIZA-S3/34:8~89 .8)85-4 :9. 7'9 ~3
+                           -' QOPP ~94-' )9:-8'N 43-)8+-A'EXERCI~IO MILITAR COM USO ~E
+                                                                    ^^^^^^^
+> 254323  05:04:53  q=60   5849 43-) ,- '3~78,53
+                           TIRO REAL NA SE~UINTE
+                                        ^^^^^^^^
+  254324  05:04:57  q=60   -43-:38-#(3 / 38-18.00N
+  254325  05:05:01  q=67   FK08-46.00W / 008-50.00W:ALCANCE
+
+=== 2026-11-09 05:05:31 to 05:05:49   1 candidate   best 5
+  254331  05:05:31  q=55   ?-= ,4 2434/26
+  254332  05:05:34  q=31   PORTUGAL CONENTAL - COSTA 
+> 254333  05:05:39  q=27   OESTE - CAMIZ-~~+-.6~+.9~~~+9,60 :~#~~+#.23 '3~74-,:- .-28
+                           93'53 A :-.8+A~~ZAMY~ZMO~~~ZONYP C~J~~ZJMWE SE~URANCA MAWI
+                                                                       ^^^^^^^^^
+  254334  05:05:48  q=28   ~9-
+  254335  05:05:49  q=47   ~:(
+
+=== 2026-11-09 05:06:18 to 05:06:31   1 candidate   best 2
+  254346  05:06:18  q=33   -0.2 METROS
+  254347  05:06:21  q=53   41-57QN / 008-51.608W.
+> 254348  05:06:25  q=51   ::.3549'
+                           CCMETROS
+                           ^^^^^^^^
+  254349  05:06:27  q=33   41-52.304NUSCQEKQMUQQW. 
+  254350  05:06:31  q=41   CANAL MARGEM ESPANHOLA KZONA
+
+=== 2026-11-09 05:24:58 to 05:25:30   2 candidates   best 3
+  254407  05:24:58  q=26   DAL 05 ~/
+  254408  05:25:00  q=19   7JMG~SN~5 FEB 2027
+> 254409  05:25:04  q=14   -=3 ?48598) :3,5:40
+                           AVE BRITOIL CENTCRP
+                               ^^^^^^^
+  254410  05:25:07  q=23   16~~+?5-~4-' UNA CA
+  254411  05:25:10  q=23   PAGNAB
+> 254412  05:25:11  q=14   O~EK~DHQ'~~ 034 07)8+8- ~9,~-)3,- ,-=3 '-4+' CDNSINJNCOKM~~~YQMWFJJFXBLTA+ DIIO~L~BAKQBHXQOLGDWVRVGZ
+                           9~3(~~~1S~~ PER PULIZIA ~ON~ALENA NAVE SARZS :~,'8,#,:9(.~~~61.2~##~/?)5-Z ~889~)~?-(1?~/19)~~2=4=~+
+                                                   ^^^^^^^^^
+  254413  05:25:28  q=10   LA NAVAGOXZ
+  254414  05:25:30  q=10   KRJZJH~CSJNQOKBNBVK~~J~KKO~D9K~BOQ-~-~~--'8.~~~~,~~~0#.~#~+,':.~4~8:83/~'7?-:1-3+.
+
+=== 2026-11-09 06:12:18 to 06:12:31   2 candidates   best 6
+  254702  06:12:18  q=53   ZCZC NA54
+  254703  06:12:18  q=53   090610 UTC NOV 26
+> 254704  06:12:20  q=55   89.?8,9 4-~89
+                           IOMBINO RA~IO
+                           ^^^^^^^ ^^^^^
+> 254705  06:12:22  q=46   :9-'5-) 2-4,8,~ ,4. 611/26 NOV 04
+                           COASTAL WARNIN~ NRM YQQXWY ,9= PR
+                           ^^^^^^^ ^^^^^^^
+  254706  06:12:28  q=57   LIGURIAN SEA  LIVORNO 
+  254707  06:12:31  q=53   AREA BOUNDED BY FOLLOWING POINTS:
+
+=== 2026-11-09 06:16:03 to 06:16:19   1 candidate   best 4
+  254750  06:16:03  q=42   DA~AXQOAUE TO ACOUSTIC RECORDING SYSTEM AC
+  254751  06:16:10  q=40   56
+> 254752  06:16:10  q=43   -)) 54-,',! '~80' ?32-43 )-)/~=20BN ON CH 16 VHF
+                           ALL TRANSN! S~IPS BEWARE LALX~VWP?, 9, :~ QY =~~
+                               ^^^^^^^ ^^^^^ ^^^^^^
+  254753  06:16:19  q=57   NNNN
+  254754  06:16:19  q=59   ~T
+
+=== 2026-11-09 06:17:27 to 06:18:26   4 candidates   best 18
+  254774  06:17:27  q=47   FROM 090700 UTC  NOV 26 TO 291700 UTC NOV 26
+  254775  06:17:35  q=49   NAVIGATIO STOPPING, FISHING, AND ANY SURFACE/UNDERWATER ACTIV
+> 254776  06:17:45  q=50   -43 049~8?853~ ~94 ~3.9,'54-58=3 -:5-()/4156 ~.1
+                           ARE PRO~IBITE~ ~OR ~EMONSTRATIVE ACTAKLXRQTY ~MQ
+                               ^^^^^^^^^^     ^^^^^^^^^^^^^
+> 254777  06:17:52  q=56   ~3 ~3~3,'3 9~
+                           ~E ~E~ENSE O~
+                              ^^^^^^^
+> 254778  06:17:54  q=48   :4858:-) 7,~342-534 8,~4-'547:5743' 7'8,~ '3,'94', DIVERS,
+                           CRITICAL UN~ERWATER IN~RASTRUCTURES USIN~ SENSORSN ~8=34'N
+                           ^^^^^^^^ ^^^^^^^^^^ ^^^^^^^^^^^^^^^ ^^^^^ ^^^^^^^^
+  254779  06:18:03  q=43   AUTONOMOUS AND REMOTELY OPERATED UNDERWATER V~OFMSP!, AUTON7'
+> 254780  06:18:12  q=48   '74~-:3 =3~8:)3', RADIOCONTROLLED AND MILITARY AND CIVIL '700945
+                           SUR~ACE VE~ICLESN 4-~89:9,549))3~ -,~ .8)85-46 -,~ :8=8) SUPPORT
+                           ^^^^^^^ ^^^^^^^^^                                        ^^^^^^^
+  254781  06:18:22  q=37   =3''3)0INSTALLATIOH!
+  254782  06:18:26  q=32   ZJMP !FPMENT ON THE SEABED, INSTALLA~VZXO
+
+=== 2026-11-09 07:03:40 to 07:03:51   1 candidate   best 5
+  254862  07:03:40  q=33   PROVENCE - APPROCHES ILE DU LEVANT
+  254863  07:03:45  q=31   OPERZTLV
+> 254864  07:03:46  q=34   LQL' '03:8-)3'
+                           )1)S SPECIALES
+                                ^^^^^^^^^
+  254865  07:03:48  q=38   1. EXERCICE DE TIR
+  254866  07:03:51  q=42    DU 091330 UTC NOV AU 091659 UTC NOV 26
+
+=== 2026-11-09 07:05:10 to 07:05:26   1 candidate   best 2
+  254884  07:05:10  q=25   LIGURE
+  254885  07:05:11  q=36   DANGERS AXB~~HY~KYV~'7~=~8.E BOIS A LA DERIKWV1/=
+> 254886  07:05:19  q=21   71+6.549,: -4?43 - )- ~348=3
+                           UQZYMTRONC ARBRE A LA ~ERIVE
+                                                 ^^^^^^
+  254887  07:05:22  q=25    )9,~= 6M TAMGWFZPHYVM
+  254888  07:05:26  q=37   FD
+
+=== 2026-11-09 07:05:38 to 07:05:50   1 candidate   best 2
+  254899  07:05:38  q=25   ~~Z~ONN~IU~~~A~AAA~WDDDZZ
+  254900  07:05:42  q=25   MOC~~IZCZC SA74
+> 254901  07:05:45  q=24   82(-= 597)9, 791/#~
+                           IWKAV TOULON UOQXJ~
+                                 ^^^^^^
+  254902  07:05:49  q=27   ?0?~9, - LCZ~M
+  254903  07:05:50  q=33   ~MGFZYHCZ! PORT LA NOUVELLE
+
+=== 2026-11-09 07:05:59 to 07:06:10   1 candidate   best 2
+  254906  07:05:59  q=25   W
+  254907  07:06:00  q=27   1. FEU BTEINT
+> 254908  07:06:02  q=34   NJ U ETEINT A LA'8589, :
+                           ,# 7 3538,5 - )-SITION C
+                                         ^^^^^^^^
+  254909  07:06:06  q=21    43-00.74N 003-04.19E
+  254910  07:06:10  q=36   Q!L NCVROOWP
+
+=== 2026-11-09 07:07:00 to 07:07:15   1 candidate   best 2
+  254927  07:07:00  q=33   TVW~AZZDOZ
+  254928  07:07:03  q=35   OOLTUC~CII~U~ZCZC SA71
+> 254929  07:07:07  q=26   =+(~!,-= 597)9, 1885,PROVENCE
+                           VZK~!NAV TOULON QIITN049=3,:3
+                                    ^^^^^^
+  254930  07:07:12  q=29   TRAKZW V~# 10
+  254931  07:07:15  q=32   36ZOJ SUR CABLQ
+
+=== 2026-11-09 07:07:29 to 07:08:03   2 candidates   best 9
+  254934  07:07:29  q=34   F SPM~AV!RE SERA EN SERVICE DU 08/11/2026 AU 31/12=!UFX
+  254935  07:07:38  q=38    AUNE ZONE REGLEMENTEE N AU D~,+= )- 0)-~3
+> 254936  07:07:45  q=42   ~3 )- =838))3 :~-03))3 ~(#?~6#0~''0)'~.~20'~9~~
+                           ~E LA VIEILLE C~APELLE ~KJB~YJP~SSPLS~M~WPS~O~~
+                                 ^^^^^^^ ^^^^^^^^
+> 254937  07:07:52  q=43   3,0-4 )3' '8/ 098,5' -7/ :994~9,,33' '-!(3':
+                           ENPAR LES SIX POINTS AUX COOR~ONNEES SA!KESC
+                                         ^^^^^^     ^^^^^^^^^^^
+  254938  07:07:59  q=46    43-14.84N 005-21.57E
+  254939  07:08:03  q=45    43-14.90N 005-21.33E
+
+=== 2026-11-09 07:52:20 to 07:52:44   1 candidate   best 6
+  254996  07:52:20  q=11   OUTLOOK FOR ~~THE FLW #-4:
+  254997  07:52:25  q=22   W OR SW 2 TO 4 VEER NW 3 TO 5.
+> 254998  07:52:30  q=3    SLT OR MOD IN N, ~~~~ +54 -)'9 ,3-4 -?3~2+4~33,'~843, OTHERWISE SMOOTH OR SLT.
+                           ')5 94 .9~ 8, ,N ~~~~ ZTR ALSO NEAR ABE~WZR~EENS~IREN 95~3428'3 '.995~ 94 ')5M
+                                                               ^^^^^^^^^^^^^^^^^
+  254999  07:52:42  q=32   SHWRS.
+  255000  07:52:44  q=44   GOOD, OCNL MOD.
+
+=== 2026-11-09 07:56:10 to 07:56:20   1 candidate   best 4
+  255049  07:56:10  q=13   ~ 09-'5-)=-1~2) 
+  255050  07:56:12  q=9    0 5=
+> 255051  07:56:13  q=9    60   .~~~ -3~28:(~7 '~35)-,~
+                           YP   M~~~ AE~WICK~U S~ETLAN~
+                                               ^^^^^^^^
+  255052  07:56:18  q=15   VALI.~9, ~09
+  255053  07:56:20  q=16   2==  202' A
+

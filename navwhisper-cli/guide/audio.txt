@@ -1,0 +1,89 @@
+AUDIO
+
+NavWhisper needs the audio from a receiver: the two NAVTEX tones, 170 Hz
+apart, centred on 1700 Hz (the centre_freq setting), at a sample rate of
+48000 Hz. It does not tune or control the receiver in any way.
+
+
+CHOOSING THE INPUT
+
+  navwhisper --list-devices
+
+lists the sound inputs, numbered from 0. Choose one in a profile with
+device = 2 (the number) or device = "USB Audio" (part of the name; capital
+letters do not matter). A name that fits more than one input is refused, so
+give more of it. With no device line, the system's default input is used.
+
+In the list, "default" marks the system's default input. "cannot record at
+48000 Hz" means that the input does not offer 48000 Hz as it is set up now.
+NavWhisper does not convert sample rates, so such an input cannot be used
+until it is set to 48000 Hz (see below).
+
+
+ON WINDOWS
+
+The sample rate is set for each device in the system's sound settings: open
+the input device's properties and set its format (under Advanced on older
+versions) to 48000 Hz.
+
+If the audio comes from software, such as an SDR program, send it to a
+virtual audio cable and choose the cable's recording device as the input.
+Set both the program's output and the cable to 48000 Hz.
+
+If the meter stays at its lowest level on a sound input that works in other
+programs, check that Windows lets desktop apps use the microphone (Settings,
+Privacy & security, Microphone, "Let desktop apps access your microphone").
+
+
+ON LINUX AND THE RASPBERRY PI
+
+The inputs come from the ALSA sound system. A USB sound card appears under
+its card name, so use part of that name as the device. The command
+"arecord -l" also lists the sound cards. A card that offers only 44100 Hz
+cannot be used at present.
+
+
+CHECKING THE LEVEL
+
+  navwhisper live --level
+
+shows a meter for the profile called "live", redrawn ten times a second:
+
+  Level [###############---------------]  -30.0 dBFS  peak  -12.5
+        (the same line continues)       Quality 37  Locked
+
+The line is really one line of 91 characters (it is split here to fit this
+page), so use a window at least that wide or the meter will wrap and scroll.
+
+The bar and the first number are the average level of the audio, from -60 dBFS
+at the left to 0 dBFS (the loudest possible sound) at the right. The peak is
+the loudest moment in the last tenth of a second. CLIP appears in place of
+spaces after the peak when it comes within 0.5 dB of the limit: the audio is
+then being cut off and the decoder is working with distorted tones. Turn the
+level down until CLIP stays away.
+
+Aim for a bar about half way along. The meter measures all the audio the
+input delivers, noise included, so a high level does not mean a good signal.
+"Quality" is the decoder's own 00-99 confidence, and "Locked" appears when it
+has found a signal and is following it; "Searching" means it has not.
+
+Nothing is logged in this mode. Press Ctrl+C to stop.
+
+
+BUFFER OVERRUN WARNINGS
+
+  2026-10-18 17:36:36 UTC: warning: audio buffer overrun: some audio may
+  have been lost
+
+means that the computer was too busy to take the audio from the sound system
+in time, so a short piece was lost. An occasional warning costs at most a few
+characters. Repeated warnings are summed up once a minute, as "5 more in the
+last 60 s". If they are frequent, close other programs, especially anything
+that uses a lot of the disk or processor.
+
+
+IF THE INPUT FAILS
+
+If the input disappears while decoding (for example a USB sound card is
+unplugged) NavWhisper says "the audio input failed", closes its logs and
+stops with exit status 1. It does not reconnect by itself.

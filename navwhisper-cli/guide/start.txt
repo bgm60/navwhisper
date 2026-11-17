@@ -1,0 +1,108 @@
+GETTING STARTED
+
+NavWhisper decodes NAVTEX messages (SITOR-B, 100 baud FSK) from a WAV
+recording or from live audio. The audio must come from a receiver set so that
+the two NAVTEX tones fall at about 1615 Hz and 1785 Hz (a centre of 1700 Hz),
+and the sound must be 48000 Hz.
+
+Type the commands below at a command prompt: PowerShell on Windows, or a
+terminal on Linux. If Windows says it cannot find "navwhisper", run it from
+its own folder as .\navwhisper instead.
+
+
+STEP 1. TRY IT ON A RECORDING
+
+  navwhisper --wav recording.wav
+
+The decoded text is printed as it is decoded, exactly as received. A ~ marks
+a character that could not be read, and a ! marks a character where the two
+transmitted copies disagreed. Garbled text is normal for a weak signal. Press
+Ctrl+C to stop early. Only 48000 Hz recordings are supported.
+
+
+STEP 2. FIND YOUR AUDIO INPUT
+
+  navwhisper --list-devices
+
+This lists the sound inputs, each with a number. Note the number (or part of
+the name) of the one your receiver is connected to. A device marked "cannot
+record at 48000 Hz" must be switched to 48000 Hz in the system's sound
+settings before NavWhisper can use it.
+
+
+STEP 3. WRITE A SETTINGS FILE
+
+Live decoding is set up with a settings file. Unless you name another one
+with --config, NavWhisper reads navtex.toml in the folder you run it from.
+The file holds one or more profiles, each a [section] with a name of your
+choice. Create navtex.toml in a text editor with this profile:
+
+  [live]
+  mode = "live"
+  device = 2
+  log_dir = 'logs'
+  db_file = 'navtex.db'
+  frequency = 518
+
+device     The number (or part of the name) from step 2. Leave this line out
+           to use the system's default input.
+log_dir    A text log is written to this folder, which is made if needed.
+db_file    Every decoded line is also stored in this SQLite database.
+frequency  The radio frequency in kHz. It is only a label for the logs;
+           nothing is tuned.
+
+Put Windows paths in single quotes, as above, so the backslashes are left
+alone. The file navtex.example.toml has more examples, and every setting is
+described by:
+
+  navwhisper --guide settings
+
+
+STEP 4. CHECK THE INPUT LEVEL
+
+  navwhisper live --level
+
+Here "live" is the name of the profile. A meter shows the input level. Adjust
+the receiver's output, or the input level in the system's sound settings, so
+that the bar sits about half way and CLIP never appears. "Locked" and a
+quality reading from 00 to 99 appear while a NAVTEX signal is being decoded;
+"Searching" means there is none. Nothing is logged in this mode. Press Ctrl+C
+to stop.
+
+
+STEP 5. DECODE LIVE
+
+  navwhisper live
+
+The text is printed and logged. Ctrl+C stops it cleanly: the current line is
+finished and the logs are closed. To run unattended, add --quiet. Nothing is
+printed then, but the logs are still written, and errors and warnings still
+appear (it needs log_dir or db_file):
+
+  navwhisper live --quiet
+
+
+SEVERAL FREQUENCIES
+
+Give each frequency its own profile and its own db_file, and run one
+NavWhisper for each, each with its own sound input. For example:
+
+  navwhisper live490 --quiet
+  navwhisper live518 --quiet
+
+NavWhisper warns you if a profile is pointed at a database that was last used
+for a different frequency.
+
+
+WHAT IS WRITTEN
+
+The text log is a new file each run, named navtex_YYYYMMDD_HHMMSSZ.txt after
+the UTC start time. Each line starts with the UTC time and the signal quality.
+The database has a table, navtex_log, with one row for each decoded line, and
+a table, run_info, with one row for each run.
+
+
+MORE HELP
+
+  navwhisper --help          all the command-line options
+  navwhisper --guide         the list of help topics

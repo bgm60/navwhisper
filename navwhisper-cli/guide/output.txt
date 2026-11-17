@@ -1,0 +1,80 @@
+OUTPUT
+
+NavWhisper can write what it decodes to three places at once: the console, a
+text log and a SQLite database. The text log and the database get the signal
+quality as well. Choose them with the log_dir and db_file settings, and use
+quiet = true (or --quiet) to switch the console off.
+
+
+THE DECODED TEXT
+
+The text comes out exactly as received. A ~ marks a character that could not
+be read, and a ! marks a character where the two transmitted copies of it
+each looked valid but disagreed. Weak signals give a lot of both.
+
+A NAVTEX message starts with ZCZC and a four-character header, and ends with
+NNNN. The first header character is the transmitting station, the second the
+type of message, and the last two a message number from 00 to 99. For
+example, ZCZC BD94 is a message from station B, type D, number 94. A line may
+begin with rubbish from the noise before the message starts.
+
+
+SIGNAL QUALITY
+
+Every line has a signal quality from 00 to 99: the decoder's average
+confidence in its last 100 bit decisions, taken as the line starts. Rubbish
+from noise has a low quality and clear text a high one, so quality is the
+best way to sort one from the other. It is not shown on the console.
+
+
+THE TEXT LOG
+
+One file for each run, in log_dir, named navtex_YYYYMMDD_HHMMSSZ.txt after
+the UTC start time. A few header lines starting with # say when the run
+began, what was decoded and the frequency label if there is one. Each line of
+text then starts with the UTC time and the quality:
+
+  [20261112 14:51:18 26] ~~~~AU~AW~~~U~~ZCZC BD94
+
+
+THE DATABASE
+
+Every decoded line is added to the table navtex_log in db_file. Lines with no
+text are not stored. The columns are:
+
+  id               the row number
+  utc_timestamp    when the line started, as YYYY-MM-DD HH:MM:SS in UTC
+  signal_strength  the signal quality, 0 to 99 (the column keeps its old name)
+  text_output      the line of text
+
+The table run_info has one row for each time NavWhisper was started on the
+database: started_utc, frequency_khz (empty if the run had no label),
+centre_freq_hz, tones_inverted (0 or 1) and program_version.
+
+You can open the database with any SQLite program, such as DB Browser for
+SQLite, or with the sqlite3 command. Here are some queries to try:
+
+  SELECT utc_timestamp, signal_strength, text_output
+    FROM navtex_log ORDER BY id DESC LIMIT 20;
+
+  SELECT utc_timestamp, text_output FROM navtex_log
+    WHERE signal_strength >= 40;
+
+  SELECT utc_timestamp, text_output FROM navtex_log
+    WHERE text_output LIKE '%ZCZC%';
+
+  SELECT substr(utc_timestamp, 1, 13) AS hour, COUNT(*)
+    FROM navtex_log GROUP BY hour;
+
+  SELECT started_utc, frequency_khz, program_version
+    FROM run_info ORDER BY id;
+
+The database can be read while NavWhisper is running. It is kept in WAL mode,
+which uses two extra files beside it (ending -wal and -shm) while it is open.
+To copy a database that is in use, copy all three files, or stop NavWhisper
+first. Keep the database on a local disk: WAL does not work reliably on a
+network or cloud-synced drive.
+
+Keep one database for each frequency. If a run is labelled with a different
+frequency from the one the database was last used for, NavWhisper warns you
+before it adds any lines.
