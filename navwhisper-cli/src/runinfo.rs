@@ -10,10 +10,14 @@
 //! | `frequency_khz`  | REAL    | the frequency label, or NULL if the run had none  |
 //! | `centre_freq_hz` | REAL    | the audio centre frequency of the two tones       |
 //! | `tones_inverted` | INTEGER | 1 if mark was the lower tone, else 0              |
+//! | `bandpass`       | INTEGER | 1 if the band-pass filter was on, else 0          |
 //! | `program_version`| TEXT    | the version of NavWhisper                         |
 //!
 //! The `navtex_log` table is not touched, so programs that read it are
 //! unaffected. An existing database simply gains this table on its next run.
+//! A `run_info` table made before the band-pass filter existed gains the
+//! `bandpass` column on its next run, and its old rows read 0: the filter
+//! was not on, because there was none.
 //!
 //! Each database is meant to hold one frequency. If a run's label differs
 //! from the one the database was last used for, a warning is returned, so a
@@ -37,6 +41,8 @@ pub struct RunInfo {
     pub frequency_khz: Option<f64>,
     pub centre_freq_hz: f64,
     pub tones_inverted: bool,
+    /// Whether the band-pass filter was on.
+    pub bandpass: bool,
 }
 
 /// The warning for a run labelled `now` on a database last used for `last`,
@@ -129,6 +135,36 @@ pub fn last_frequency(path: &Path) -> Result<Option<f64>, rusqlite::Error> {
     }
 }
 
+/// The names of the columns of the `run_info` table.
+fn column_names(conn: &Connection) -> Result<Vec<String>, String> {
+    let mut statement = conn.prepare(&format!("PRAGMA table_info({TABLE})")).map_err(|e| e.to_string())?;
+    let names = statement
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(names)
+}
+
+/// Brings a `run_info` table made by an earlier version up to date. Rows
+/// already there get the column's default, 0.
+fn add_missing_columns(conn: &Connection) -> Result<(), String> {
+    if column_names(conn)?.iter().any(|name| name == "bandpass") {
+        return Ok(());
+    }
+    let added = conn.execute(&format!("ALTER TABLE {TABLE} ADD COLUMN bandpass INTEGER NOT NULL DEFAULT 0"), []);
+    // Another copy of the program, started at the same moment on the same
+    // database, may have added it first: that is just as good.
+    match added {
+        Ok(_) => Ok(()),
+        Err(error) if column_names(conn)?.iter().any(|name| name == "bandpass") => {
+            let _ = error;
+            Ok(())
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 /// Adds a row for `run` to the database at `path` (making the table if
 /// needed) and returns any warnings about it. `describe` writes a frequency
 /// the way the program shows it (`518 kHz`).
@@ -145,9 +181,11 @@ pub fn record_run(path: &Path, run: &RunInfo, describe: &dyn Fn(f64) -> String) 
              frequency_khz    REAL,
              centre_freq_hz   REAL    NOT NULL,
              tones_inverted   INTEGER NOT NULL,
+             bandpass         INTEGER NOT NULL DEFAULT 0,
              program_version  TEXT    NOT NULL);"
     ))
     .map_err(|e| e.to_string())?;
+    add_missing_columns(&conn)?;
 
     // The frequency this database was last used for, ignoring unlabelled runs.
     let last: Option<f64> = conn
@@ -167,14 +205,15 @@ pub fn record_run(path: &Path, run: &RunInfo, describe: &dyn Fn(f64) -> String) 
 
     conn.execute(
         &format!(
-            "INSERT INTO {TABLE} (started_utc, frequency_khz, centre_freq_hz, tones_inverted, program_version)
-             VALUES (?1, ?2, ?3, ?4, ?5)"
+            "INSERT INTO {TABLE} (started_utc, frequency_khz, centre_freq_hz, tones_inverted, bandpass, program_version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
         ),
         rusqlite::params![
             UtcTime::from_system_time(run.started).db_stamp(),
             run.frequency_khz,
             run.centre_freq_hz,
             i64::from(run.tones_inverted),
+            i64::from(run.bandpass),
             env!("CARGO_PKG_VERSION"),
         ],
     )
@@ -210,6 +249,7 @@ mod tests {
             frequency_khz,
             centre_freq_hz: 1700.0,
             tones_inverted: false,
+            bandpass: false,
         }
     }
 
@@ -239,6 +279,105 @@ mod tests {
         let want: Vec<Row> =
             vec![("2026-10-18 17:36:40".into(), Some(518.0), 1500.0, 1, env!("CARGO_PKG_VERSION").into())];
         assert_eq!(rows(&db), want);
+    }
+
+    /// The `bandpass` value of every row, oldest first.
+    fn bandpass_values(path: &Path) -> Vec<i64> {
+        let conn = Connection::open(path).unwrap();
+        let mut statement = conn.prepare("SELECT bandpass FROM run_info ORDER BY id").unwrap();
+        statement.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn whether_the_filter_was_on_is_recorded_for_each_run() {
+        let dir = TempDir::new();
+        let db = dir.path().join("a.db");
+        let mut on = run(Some(518.0));
+        on.bandpass = true;
+        record_run(&db, &run(Some(518.0)), &describe).unwrap();
+        record_run(&db, &on, &describe).unwrap();
+        record_run(&db, &run(Some(518.0)), &describe).unwrap();
+        assert_eq!(bandpass_values(&db), [0, 1, 0]);
+    }
+
+    /// A `run_info` table as the previous version of the program made it,
+    /// with two runs in it.
+    fn make_old_database(db: &Path) {
+        let conn = Connection::open(db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE run_info (
+                 id               INTEGER PRIMARY KEY,
+                 started_utc      TEXT    NOT NULL,
+                 frequency_khz    REAL,
+                 centre_freq_hz   REAL    NOT NULL,
+                 tones_inverted   INTEGER NOT NULL,
+                 program_version  TEXT    NOT NULL);
+             INSERT INTO run_info (started_utc, frequency_khz, centre_freq_hz, tones_inverted, program_version)
+                 VALUES ('2026-11-01 10:00:00', 518.0, 1700.0, 0, '0.1.0'),
+                        ('2026-11-02 10:00:00', 518.0, 1650.0, 1, '0.1.0');",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_table_from_before_the_filter_existed_is_upgraded_and_its_old_rows_read_zero() {
+        let dir = TempDir::new();
+        let db = dir.path().join("old.db");
+        make_old_database(&db);
+        let mut info = run(Some(518.0));
+        info.bandpass = true;
+        let warnings = record_run(&db, &info, &describe).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        // The old rows are as they were, with the filter off; the new row says on.
+        assert_eq!(bandpass_values(&db), [0, 0, 1]);
+        let conn = Connection::open(&db).unwrap();
+        let old: (String, f64, f64, i64, String) = conn
+            .query_row(
+                "SELECT started_utc, frequency_khz, centre_freq_hz, tones_inverted, program_version FROM run_info WHERE id = 2",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(old, ("2026-11-02 10:00:00".to_string(), 518.0, 1650.0, 1, "0.1.0".to_string()));
+        // A second run does not try to add the column again.
+        record_run(&db, &run(Some(518.0)), &describe).unwrap();
+        assert_eq!(bandpass_values(&db), [0, 0, 1, 0]);
+    }
+
+    #[test]
+    fn the_frequency_check_reads_an_old_table_without_changing_it() {
+        let dir = TempDir::new();
+        let db = dir.path().join("old.db");
+        make_old_database(&db);
+        assert_eq!(last_frequency(&db).unwrap(), Some(518.0));
+        let conn = Connection::open(&db).unwrap();
+        assert!(!column_names(&conn).unwrap().contains(&"bandpass".to_string()), "reading must not upgrade the table");
+        assert!(!dir.path().join("old.db-wal").exists() && !dir.path().join("old.db-shm").exists());
+    }
+
+    #[test]
+    fn a_table_that_cannot_be_upgraded_is_an_error_not_silently_ignored() {
+        // A view called run_info cannot be given a column.
+        let dir = TempDir::new();
+        let db = dir.path().join("odd.db");
+        Connection::open(&db).unwrap().execute_batch("CREATE VIEW run_info AS SELECT 1 AS id;").unwrap();
+        let error = record_run(&db, &run(None), &describe).unwrap_err();
+        assert!(error.contains("view"), "{error}");
+    }
+
+    #[test]
+    fn a_table_that_already_has_the_column_is_left_alone() {
+        let dir = TempDir::new();
+        let db = dir.path().join("a.db");
+        record_run(&db, &run(Some(490.0)), &describe).unwrap();
+        let conn = Connection::open(&db).unwrap();
+        let names = column_names(&conn).unwrap();
+        assert_eq!(
+            names,
+            ["id", "started_utc", "frequency_khz", "centre_freq_hz", "tones_inverted", "bandpass", "program_version"]
+        );
+        add_missing_columns(&conn).unwrap();
+        assert_eq!(column_names(&conn).unwrap(), names);
     }
 
     #[test]

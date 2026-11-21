@@ -6,6 +6,7 @@
 //! (WAV files and live sound-card input), the settings file and the level meter.
 
 pub mod audio;
+pub mod bandpass;
 pub mod check;
 pub mod config;
 pub mod console;
@@ -16,6 +17,7 @@ pub mod overrun;
 pub mod lines;
 pub mod pipeline;
 pub mod quality;
+pub mod resample;
 pub mod run;
 pub mod runinfo;
 pub mod source;

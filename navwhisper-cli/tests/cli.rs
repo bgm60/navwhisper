@@ -86,7 +86,7 @@ fn help_succeeds_and_describes_the_options() {
         assert!(output.status.success());
         let text = stdout(&output);
         for want in [
-            "Usage: navwhisper", "--wav <FILE>", "--config <PATH>", "--quiet", "--no-quiet", "--frequency <KHZ>", "--guide", "--list-devices", "--level",
+            "Usage: navwhisper", "--wav <FILE>", "--config <PATH>", "--quiet", "--no-quiet", "--bandpass", "--no-bandpass", "--frequency <KHZ>", "--guide", "--list-devices", "--level",
             "Exit status", "Ctrl+C",
         ] {
             assert!(text.contains(want), "{flag}: missing {want:?} in\n{text}");
@@ -206,6 +206,191 @@ fn quiet_without_a_log_is_refused() {
     let output = run_cli(&["--wav", &wav(CLIP), "-q"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr(&output).contains("quiet = true needs log_dir or db_file"), "{}", stderr(&output));
+}
+
+#[test]
+fn bandpass_decodes_a_recording_and_says_which_band_it_passes() {
+    let output = run_cli(&["--wav", &wav(CLIP), "--bandpass"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.starts_with("Band-pass filter: 1500 to 1900 Hz (400 Hz wide, around centre_freq)\nDecoding file: "), "{text}");
+    assert!(flat(&text).contains("ZCZC BD94") && flat(&text).contains("ZCZC EE05"), "both messages should still be read: {text}");
+    let plain = run_cli(&["--wav", &wav(CLIP)]);
+    assert!(!stdout(&plain).contains("Band-pass"), "{}", stdout(&plain));
+}
+
+#[test]
+fn the_filter_is_applied_to_the_audio_when_it_is_on() {
+    // A recording with noise between its messages decodes differently once
+    // the filter is on, so the filter really is in the path.
+    let strip = |output: &Output| stdout(output).lines().filter(|l| !l.starts_with("Band-pass filter: ")).collect::<Vec<_>>().join("\n");
+    let off = run_cli(&["--wav", &wav("scen_idle_gap")]);
+    let on = run_cli(&["--wav", &wav("scen_idle_gap"), "--bandpass"]);
+    assert!(off.status.success() && on.status.success());
+    assert_ne!(strip(&off), strip(&on));
+    assert!(strip(&on).contains("OFFSHORE FORECAST AREA BUOY"), "{}", strip(&on));
+    // And the same without the option is exactly the same as before the filter existed.
+    assert_eq!(strip(&off), strip(&run_cli(&["--wav", &wav("scen_idle_gap"), "--no-bandpass"])));
+}
+
+/// The `bandpass` value of every `run_info` row of a database, oldest first.
+fn bandpass_rows(db: &Path) -> Vec<i64> {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    let mut statement = conn.prepare("SELECT bandpass FROM run_info ORDER BY id").unwrap();
+    statement.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+}
+
+/// The text of the one log file in a folder.
+fn only_log(dir: &Path) -> String {
+    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    std::fs::read_to_string(files.pop().unwrap()).unwrap()
+}
+
+#[test]
+fn a_run_records_whether_the_filter_was_on_in_the_database_and_the_text_log() {
+    let dir = TempDir::new("bp-record");
+    let db = dir.0.join("r.db");
+    let logs_off = dir.0.join("logs_off");
+    let logs_on = dir.0.join("logs_on");
+    let logs_again = dir.0.join("logs_again");
+    let body = |logs: &Path, extra: &str| {
+        format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\nlog_dir = {}\nquiet = true\nfrequency = 518\n{extra}", wav(CLIP), literal(&db), literal(logs))
+    };
+    let off = write_config(&dir, &body(&logs_off, ""));
+    assert!(run_cli(&["p", "--config", &off]).status.success());
+    let on = write_config(&dir, &body(&logs_on, "bandpass = true\ncentre_freq = 1650\n"));
+    let output = run_cli(&["p", "--config", &on]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let off_again = write_config(&dir, &body(&logs_again, "bandpass = true\n"));
+    assert!(run_cli(&["p", "--config", &off_again, "--no-bandpass"]).status.success());
+
+    assert_eq!(bandpass_rows(&db), [0, 1, 0]);
+    let off_log = only_log(&logs_off);
+    assert!(!off_log.contains("Band-pass"), "{off_log}");
+    let on_log = only_log(&logs_on);
+    assert!(on_log.contains("# Frequency: 518 kHz\n# Band-pass filter: 1450 to 1850 Hz\n#\n"), "{on_log}");
+    assert!(only_log(&logs_again).contains("# Frequency: 518 kHz\n#\n"));
+}
+
+#[test]
+fn a_database_from_the_previous_version_is_upgraded_by_the_next_run_and_not_by_a_check() {
+    let dir = TempDir::new("bp-upgrade");
+    let db = dir.0.join("old.db");
+    {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE navtex_log (id INTEGER PRIMARY KEY, utc_timestamp TEXT NOT NULL,
+                 signal_strength INTEGER NOT NULL, text_output TEXT NOT NULL);
+             CREATE TABLE run_info (id INTEGER PRIMARY KEY, started_utc TEXT NOT NULL, frequency_khz REAL,
+                 centre_freq_hz REAL NOT NULL, tones_inverted INTEGER NOT NULL, program_version TEXT NOT NULL);
+             INSERT INTO run_info (started_utc, frequency_khz, centre_freq_hz, tones_inverted, program_version)
+                 VALUES ('2026-11-01 10:00:00', 518.0, 1700.0, 0, '0.1.0');",
+        )
+        .unwrap();
+    }
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\nquiet = true\nfrequency = 518\n", wav(CLIP), literal(&db)));
+
+    // Checking reads the database and changes nothing.
+    let check = run_cli(&["p", "--config", &config, "--check-config"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stdout(&check));
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let columns: Vec<String> = conn.prepare("PRAGMA table_info(run_info)").unwrap().query_map([], |r| r.get(1)).unwrap().map(Result::unwrap).collect();
+    assert!(!columns.contains(&"bandpass".to_string()), "{columns:?}");
+    drop(conn);
+
+    // A run upgrades it. The old row reads 0 and the new one says on.
+    let run = run_cli(&["p", "--config", &config, "--bandpass"]);
+    assert!(run.status.success(), "{}", stderr(&run));
+    assert_eq!(stderr(&run), "", "no warning about the upgrade");
+    assert_eq!(bandpass_rows(&db), [0, 1]);
+}
+
+#[test]
+fn the_pass_band_follows_centre_freq() {
+    let dir = TempDir::new("bp-centre");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\ncentre_freq = 1650\nbandpass = true\n", wav(CLIP)));
+    let output = run_cli(&["p", "--config", &config]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stdout(&output).contains("Band-pass filter: 1450 to 1850 Hz"), "{}", stdout(&output));
+}
+
+#[test]
+fn no_bandpass_overrides_the_profile_and_the_two_options_cannot_be_combined() {
+    let dir = TempDir::new("bp-override");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nbandpass = true\n", wav(CLIP)));
+    let on = run_cli(&["p", "--config", &config]);
+    assert!(stdout(&on).contains("Band-pass filter: 1500 to 1900 Hz"), "{}", stdout(&on));
+    let off = run_cli(&["p", "--config", &config, "--no-bandpass"]);
+    assert!(off.status.success(), "{}", stderr(&off));
+    assert!(!stdout(&off).contains("Band-pass"), "{}", stdout(&off));
+
+    let check = run_cli(&["p", "--config", &config, "--check-config", "--no-bandpass"]);
+    let text = stdout(&check);
+    let row = text.lines().find(|l| l.trim_start().starts_with("bandpass")).unwrap().to_string();
+    assert!(row.contains("false") && row.ends_with("(command line)"), "{row}");
+    assert!(!text.contains("band-pass filter: on"), "{text}");
+
+    let both = run_cli(&["p", "--config", &config, "--bandpass", "--no-bandpass"]);
+    assert_eq!(both.status.code(), Some(2));
+    assert!(stderr(&both).contains("--bandpass") && stderr(&both).contains("--no-bandpass"), "{}", stderr(&both));
+}
+
+#[test]
+fn the_check_shows_the_filter_setting_and_the_band_it_passes() {
+    let dir = TempDir::new("bp-check");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nbandpass = true\n", wav(CLIP)));
+    let output = run_cli(&["p", "--config", &config, "--check-config"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    let text = stdout(&output);
+    let row = text.lines().find(|l| l.trim_start().starts_with("bandpass")).unwrap().to_string();
+    assert!(row.contains("true") && !row.contains("("), "set in the file, so no note: {row}");
+    assert!(flat(&text).contains("band-pass filter: on, 1500 to 1900 Hz (400 Hz wide, around centre_freq)"), "{text}");
+    let default = run_cli(&["--wav", &wav(CLIP), "--check-config"]);
+    let row = stdout(&default).lines().find(|l| l.trim_start().starts_with("bandpass")).unwrap().to_string();
+    assert!(row.contains("false") && row.ends_with("(default)"), "{row}");
+}
+
+#[test]
+fn a_centre_frequency_the_filter_cannot_use_is_refused_with_the_reason() {
+    let dir = TempDir::new("bp-range");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\ncentre_freq = 200\n", wav(CLIP)));
+    // Fine without the filter...
+    assert!(run_cli(&["p", "--config", &config]).status.success());
+    // ...refused with it, on the command line or in the file, to decode or to check.
+    for args in [&["p", "--bandpass"][..], &["p", "--bandpass", "--check-config"][..]] {
+        let mut all = args.to_vec();
+        all.extend(["--config", &config]);
+        let output = run_cli(&all);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {}", stdout(&output));
+        let message = flat(&stderr(&output));
+        assert!(message.contains("bandpass = true: the 400 Hz band-pass filter needs centre_freq to be between 300 and 23000 Hz, got 200"), "{message}");
+    }
+    let in_file = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\ncentre_freq = 200\nbandpass = true\n", wav(CLIP)));
+    let output = run_cli(&["p", "--config", &in_file]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("bandpass = true: "), "{}", stderr(&output));
+}
+
+#[test]
+fn bandpass_with_quiet_prints_nothing_and_still_fills_the_database() {
+    let dir = TempDir::new("bp-quiet");
+    let db = dir.0.join("b.db");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\nquiet = true\nbandpass = true\n", wav(CLIP), literal(&db)));
+    let output = run_cli(&["p", "--config", &config]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!((stdout(&output).as_str(), stderr(&output).as_str()), ("", ""));
+    let rows: i64 = rusqlite::Connection::open(&db).unwrap().query_row("SELECT COUNT(*) FROM navtex_log", [], |r| r.get(0)).unwrap();
+    assert!(rows > 5, "{rows}");
+}
+
+#[test]
+fn the_level_meter_works_with_the_filter_on() {
+    let output = run_cli(&["--wav", &wav(CLIP), "--level", "--bandpass"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.contains("Band-pass filter: ") && text.contains("Level [") && text.contains("Quality"), "{text}");
 }
 
 #[test]

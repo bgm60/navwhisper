@@ -94,17 +94,23 @@ struct Header<'a> {
     source: &'a str,
     /// The frequency label, such as `518 kHz`, if the run has one.
     frequency: Option<&'a str>,
+    /// The band the band-pass filter passes, such as `1500 to 1900 Hz`, if
+    /// the filter is on.
+    bandpass: Option<&'a str>,
 }
 
 impl TextLogSink {
     /// Creates the log file in `log_dir`, named from the current time, and
-    /// writes its header. `source` says what is being decoded, and
-    /// `frequency` (such as `518 kHz`) is the label for the header, if any.
-    pub fn create(log_dir: &Path, source: &str, frequency: Option<&str>) -> io::Result<Self> {
+    /// writes its header. `source` says what is being decoded, `frequency`
+    /// (such as `518 kHz`) is the label for the header, if any, and
+    /// `bandpass` (such as `1500 to 1900 Hz`) is the band of the band-pass
+    /// filter, if it is on.
+    pub fn create(log_dir: &Path, source: &str, frequency: Option<&str>, bandpass: Option<&str>) -> io::Result<Self> {
         TextLogSink::create_with(
             log_dir,
             source,
             frequency,
+            bandpass,
             Box::new(SystemTime::now),
             Box::new(|message| eprintln!("{message}")),
         )
@@ -115,6 +121,7 @@ impl TextLogSink {
         log_dir: &Path,
         source: &str,
         frequency: Option<&str>,
+        bandpass: Option<&str>,
         mut clock: Box<dyn FnMut() -> SystemTime>,
         warn: Box<dyn FnMut(&str)>,
     ) -> io::Result<Self> {
@@ -130,7 +137,7 @@ impl TextLogSink {
             let file = OpenOptions::new().append(true).create(true).open(&reopen_path)?;
             Ok(Box::new(DiskFile::new(file)) as Box<dyn LogFile>)
         });
-        TextLogSink::from_parts(path, file, reopen, start, Header { source, frequency }, clock, warn)
+        TextLogSink::from_parts(path, file, reopen, start, Header { source, frequency, bandpass }, clock, warn)
     }
 
     /// Builds the sink from its parts and writes the header.
@@ -148,6 +155,9 @@ impl TextLogSink {
         file.write_str(&format!("# Source: {}\n", header.source))?;
         if let Some(frequency) = header.frequency {
             file.write_str(&format!("# Frequency: {frequency}\n"))?;
+        }
+        if let Some(band) = header.bandpass {
+            file.write_str(&format!("# Band-pass filter: {band}\n"))?;
         }
         file.write_str("#\n")?;
         file.flush()?;
@@ -316,6 +326,7 @@ mod tests {
                 dir.path(),
                 "test source",
                 None,
+                None,
                 Box::new(start_time),
                 Box::new(|message| panic!("unexpected warning: {message}")),
             )
@@ -336,7 +347,7 @@ mod tests {
     fn a_missing_folder_is_created() {
         let dir = TempDir::new();
         let nested = dir.path().join("a").join("b");
-        let mut sink = TextLogSink::create(&nested, "somewhere", None).expect("cannot create the log");
+        let mut sink = TextLogSink::create(&nested, "somewhere", None, None).expect("cannot create the log");
         sink.line_start(start_time(), 7).unwrap();
         sink.write('A').unwrap();
         sink.close().unwrap();
@@ -348,16 +359,40 @@ mod tests {
     }
 
     #[test]
+    fn the_band_pass_filter_adds_one_header_line_only_when_it_is_on() {
+        let dir = TempDir::new();
+        let mut on = TextLogSink::create(dir.path(), "src", Some("518 kHz"), Some("1500 to 1900 Hz")).unwrap();
+        on.close().unwrap();
+        let text = fs::read_to_string(on.path()).unwrap();
+        assert!(text.contains("# Source: src\n# Frequency: 518 kHz\n# Band-pass filter: 1500 to 1900 Hz\n#\n"), "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 6, "{text}");
+
+        // Without a frequency label the filter line follows the source line.
+        let dir = TempDir::new();
+        let mut only = TextLogSink::create(dir.path(), "src", None, Some("1450 to 1850 Hz")).unwrap();
+        only.close().unwrap();
+        let text = fs::read_to_string(only.path()).unwrap();
+        assert!(text.contains("# Source: src\n# Band-pass filter: 1450 to 1850 Hz\n#\n"), "{text}");
+
+        let dir = TempDir::new();
+        let mut off = TextLogSink::create(dir.path(), "src", Some("518 kHz"), None).unwrap();
+        off.close().unwrap();
+        let text = fs::read_to_string(off.path()).unwrap();
+        assert!(!text.contains("Band-pass"), "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 5, "{text}");
+    }
+
+    #[test]
     fn a_frequency_label_adds_one_header_line_and_no_label_adds_none() {
         let dir = TempDir::new();
-        let mut labelled = TextLogSink::create(dir.path(), "src", Some("518 kHz")).unwrap();
+        let mut labelled = TextLogSink::create(dir.path(), "src", Some("518 kHz"), None).unwrap();
         labelled.close().unwrap();
         let text = fs::read_to_string(labelled.path()).unwrap();
         assert!(text.contains("# Source: src\n# Frequency: 518 kHz\n#\n"), "{text}");
         assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 5, "{text}");
 
         let dir = TempDir::new();
-        let mut plain = TextLogSink::create(dir.path(), "src", None).unwrap();
+        let mut plain = TextLogSink::create(dir.path(), "src", None, None).unwrap();
         plain.close().unwrap();
         let text = fs::read_to_string(plain.path()).unwrap();
         assert!(!text.contains("Frequency"), "{text}");
@@ -370,7 +405,7 @@ mod tests {
         let blocker = dir.path().join("file");
         fs::write(&blocker, "x").unwrap();
         // A folder cannot be created inside a file.
-        assert!(TextLogSink::create(&blocker.join("logs"), "x", None).is_err());
+        assert!(TextLogSink::create(&blocker.join("logs"), "x", None, None).is_err());
     }
 
     // ----- failures, with a file that can be made to fail -----
@@ -445,7 +480,7 @@ mod tests {
             Box::new(FakeFile(Rc::clone(&fake))),
             reopen,
             start_time(),
-            Header { source: "fake", frequency: None },
+            Header { source: "fake", frequency: None, bandpass: None },
             clock,
             Box::new(move |message| collected.borrow_mut().push(message.to_string())),
         )

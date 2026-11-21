@@ -76,6 +76,15 @@ struct Cli {
     #[arg(long, value_name = "KHZ", help_heading = "Settings")]
     frequency: Option<f64>,
 
+    /// Filter the audio to 400 Hz around centre_freq before decoding, as
+    /// bandpass = true does
+    #[arg(long, conflicts_with = "no_bandpass", help_heading = "Settings")]
+    bandpass: bool,
+
+    /// Decode the audio as it is, even if the profile says bandpass = true
+    #[arg(long, help_heading = "Settings")]
+    no_bandpass: bool,
+
     /// Print nothing on the console (needs log_dir or db_file)
     #[arg(short, long, conflicts_with = "no_quiet", help_heading = "Output")]
     quiet: bool,
@@ -165,6 +174,14 @@ fn resolve(cli: &Cli) -> Resolved {
         profile.frequency_khz = Some(frequency);
         overridden.push("frequency");
     }
+    if cli.bandpass {
+        profile.bandpass = true;
+        overridden.push("bandpass");
+    }
+    if cli.no_bandpass {
+        profile.bandpass = false;
+        overridden.push("bandpass");
+    }
     if cli.quiet {
         profile.quiet = true;
         overridden.push("quiet");
@@ -227,6 +244,9 @@ fn main() -> ExitCode {
     if let Some(label) = profile.frequency_label() {
         say(&format!("Frequency: {label}"));
     }
+    if profile.bandpass {
+        say(&format!("Band-pass filter: {}", profile.bandpass_range()));
+    }
 
     let rate = FrontEndConfig::default().sample_rate;
     let mut source: Box<dyn AudioSource> = match profile.mode {
@@ -267,7 +287,14 @@ fn main() -> ExitCode {
     };
     let window = profile.signal_quality_window as usize;
     let new_pipeline = |sinks: Vec<Box<dyn LineSink>>| {
-        Pipeline::new(&config, profile.loop_gain, SoftLockParams::default(), window, LineAssembler::new(sinks))
+        let pipeline =
+            Pipeline::new(&config, profile.loop_gain, SoftLockParams::default(), window, LineAssembler::new(sinks));
+        if profile.bandpass {
+            // The settings were checked, so the centre frequency is in range.
+            pipeline.with_bandpass(profile.centre_freq).unwrap_or_else(|error| settings_error(error))
+        } else {
+            pipeline
+        }
     };
 
     let result = if cli.level {
@@ -404,7 +431,9 @@ fn open_logs(
 ) -> Result<(), String> {
     if let Some(dir) = profile.log_dir.as_deref().filter(|s| !s.is_empty()) {
         let frequency = profile.frequency_label();
-        let log = TextLogSink::create(Path::new(dir), source, frequency.as_deref()).map_err(|e| format!("{dir}: {e}"))?;
+        let band = profile.bandpass.then(|| profile.bandpass_band());
+        let log = TextLogSink::create(Path::new(dir), source, frequency.as_deref(), band.as_deref())
+            .map_err(|e| format!("{dir}: {e}"))?;
         say(&format!("Logging decoded text to: {}", log.path().display()));
         sinks.push(Box::new(log));
     }
@@ -417,6 +446,7 @@ fn open_logs(
             frequency_khz: profile.frequency_khz,
             centre_freq_hz: profile.centre_freq,
             tones_inverted: profile.tones_inverted,
+            bandpass: profile.bandpass,
         };
         match runinfo::record_run(db.path(), &run, &|f| format!("{} kHz", config::fmt_g(f))) {
             Ok(warnings) => {

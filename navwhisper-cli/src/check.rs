@@ -106,6 +106,7 @@ pub fn value_text(profile: &Profile, key: &str) -> String {
         "frequency" => profile.frequency_khz.map_or_else(|| "none".to_string(), fmt_g),
         "centre_freq" => py_float_repr(profile.centre_freq),
         "tones_inverted" => profile.tones_inverted.to_string(),
+        "bandpass" => profile.bandpass.to_string(),
         "loop_gain" => py_float_repr(profile.loop_gain),
         "signal_quality_window" => profile.signal_quality_window.to_string(),
         "sample_rate" => profile.sample_rate.to_string(),
@@ -162,6 +163,9 @@ pub fn report(inputs: &Inputs) -> Report {
     });
     if let Some(text) = profile.frequency_warning() {
         checks.push(warning(text));
+    }
+    if profile.bandpass {
+        checks.push(ok(format!("band-pass filter: on, {}", profile.bandpass_range())));
     }
     for text in inputs.warnings {
         checks.push(warning(text.clone()));
@@ -307,6 +311,17 @@ mod tests {
 
     fn inputs<'a>(profile: &'a Profile) -> Inputs<'a> {
         Inputs { profile, source: Some(("p", "navtex.toml")), set_keys: &[], overridden: &[], warnings: &[], devices: None }
+    }
+
+    #[test]
+    fn the_check_says_when_the_band_pass_filter_is_on_and_which_band_it_passes() {
+        let off = report(&inputs(&Profile::default()));
+        assert!(!off.text.contains("band-pass"), "{}", off.text);
+        let on = report(&inputs(&Profile { bandpass: true, centre_freq: 1650.0, ..Profile::default() }));
+        assert!(on.says("band-pass filter: on, 1450 to 1850 Hz (400 Hz wide, around centre_freq)"), "{}", on.text);
+        assert_eq!(on.problems, 0);
+        let row = on.text.lines().find(|l| l.trim_start().starts_with("bandpass")).expect("no bandpass row");
+        assert!(row.contains("true"), "{row}");
     }
 
     fn input(name: &str, is_default: bool, usable: bool) -> InputInfo {
@@ -487,7 +502,7 @@ mod tests {
     fn database_used_for(db: &std::path::Path, label: Option<f64>) {
         let sink = SqliteLogSink::create(db).unwrap();
         drop(sink);
-        let run = RunInfo { started: SystemTime::now(), frequency_khz: label, centre_freq_hz: 1700.0, tones_inverted: false };
+        let run = RunInfo { started: SystemTime::now(), frequency_khz: label, centre_freq_hz: 1700.0, tones_inverted: false, bandpass: false };
         runinfo::record_run(db, &run, &describe_frequency).unwrap();
     }
 
@@ -577,7 +592,7 @@ mod tests {
         let db = dir.path().join("navtex.db");
         // A running program: its connection stays open, so the -wal and -shm files exist.
         let running = SqliteLogSink::create(&db).unwrap();
-        let run = RunInfo { started: SystemTime::now(), frequency_khz: Some(490.0), centre_freq_hz: 1700.0, tones_inverted: false };
+        let run = RunInfo { started: SystemTime::now(), frequency_khz: Some(490.0), centre_freq_hz: 1700.0, tones_inverted: false, bandpass: false };
         runinfo::record_run(&db, &run, &describe_frequency).unwrap();
         let names = || {
             let mut names: Vec<String> =

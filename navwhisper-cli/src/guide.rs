@@ -134,6 +134,8 @@ fn settings() -> String {
     for (option, meaning) in [
         ("--wav FILE", "Decode this recording. This sets mode = \"file\", and with no profile name the defaults are used."),
         ("--frequency KHZ", "Label the logs with this frequency, as frequency does."),
+        ("--bandpass", "Filter the audio to 400 Hz around centre_freq before decoding, as bandpass = true does."),
+        ("--no-bandpass", "Decode the audio as it is, even if the profile says bandpass = true."),
         ("--quiet, -q", "Print nothing on the console, as quiet = true does."),
         ("--no-quiet", "Print messages and text even if the profile says quiet = true."),
     ] {
@@ -249,7 +251,7 @@ mod tests {
     fn the_settings_topic_describes_every_option_the_program_has() {
         let text = settings();
         for option in
-            ["--wav", "--frequency", "--quiet", "--no-quiet", "--config", "--level", "--list-devices", "--guide", "--help", "--version"]
+            ["--wav", "--frequency", "--bandpass", "--no-bandpass", "--quiet", "--no-quiet", "--config", "--level", "--list-devices", "--guide", "--help", "--version"]
         {
             assert!(text.contains(option), "missing {option}");
         }

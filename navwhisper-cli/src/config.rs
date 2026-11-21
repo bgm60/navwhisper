@@ -62,6 +62,8 @@ pub struct Profile {
     pub sample_rate: i64,
     pub centre_freq: f64,
     pub tones_inverted: bool,
+    /// Filter the audio to a 400 Hz band around `centre_freq` before decoding.
+    pub bandpass: bool,
     pub loop_gain: f64,
     pub signal_quality_window: i64,
     /// The radio frequency in kHz that the logs are labelled with. It does
@@ -81,6 +83,7 @@ impl Default for Profile {
             sample_rate: SUPPORTED_RATE,
             centre_freq: 1700.0,
             tones_inverted: false,
+            bandpass: false,
             loop_gain: 0.05,
             signal_quality_window: 100,
             frequency_khz: None,
@@ -108,6 +111,22 @@ impl Profile {
             fmt_g(f),
             known.join(", ")
         ))
+    }
+
+    /// The band-pass filter's pass band as it is written for the user, such
+    /// as `1500 to 1900 Hz (400 Hz wide, around centre_freq)`.
+    pub fn bandpass_range(&self) -> String {
+        format!(
+            "{} ({} Hz wide, around centre_freq)",
+            self.bandpass_band(),
+            fmt_g(crate::bandpass::BANDWIDTH_HZ)
+        )
+    }
+
+    /// Just the band the filter passes, such as `1500 to 1900 Hz`.
+    pub fn bandpass_band(&self) -> String {
+        let half = crate::bandpass::BANDWIDTH_HZ / 2.0;
+        format!("{} to {} Hz", fmt_g(self.centre_freq - half), fmt_g(self.centre_freq + half))
     }
 
     /// Audio frequency of the mark (binary 1) tone, in Hz.
@@ -161,6 +180,9 @@ impl Profile {
                 fmt_g(nyquist)
             ));
         }
+        if self.bandpass {
+            crate::bandpass::check_centre(self.centre_freq).map_err(|reason| format!("bandpass = true: {reason}"))?;
+        }
         Ok(())
     }
 }
@@ -209,6 +231,7 @@ const USED: &[(&str, Kind)] = &[
     ("sample_rate", Kind::Int),
     ("centre_freq", Kind::Float),
     ("tones_inverted", Kind::Bool),
+    ("bandpass", Kind::Bool),
     ("loop_gain", Kind::Float),
     ("signal_quality_window", Kind::Int),
     ("frequency", Kind::Float),
@@ -291,6 +314,14 @@ pub const SETTING_DOCS: &[SettingDoc] = &[
         default: |p| p.tones_inverted.to_string(),
         meaning: "Set to true if the mark tone is the lower one, for a receiver whose audio is the other way \
                   up.",
+    },
+    SettingDoc {
+        key: "bandpass",
+        kind: "true or false",
+        default: |p| p.bandpass.to_string(),
+        meaning: "Filter the audio to a band 400 Hz wide, centred on centre_freq, before it is decoded. Use it \
+                  when the receiver passes a wide band of audio; if the receiver already has a narrow filter \
+                  (a 400 Hz CW filter, say) it adds nothing. It needs centre_freq between 300 and 23000 Hz.",
     },
     SettingDoc {
         key: "loop_gain",
@@ -429,6 +460,7 @@ pub fn parse_profile(text: &str, config_path: &str, profile_name: &str) -> Resul
             ("sample_rate", Checked::Int(i)) => profile.sample_rate = i,
             ("centre_freq", Checked::Float(f)) => profile.centre_freq = f,
             ("tones_inverted", Checked::Bool(b)) => profile.tones_inverted = b,
+            ("bandpass", Checked::Bool(b)) => profile.bandpass = b,
             ("loop_gain", Checked::Float(f)) => profile.loop_gain = f,
             ("frequency", Checked::Float(f)) => profile.frequency_khz = Some(f),
             ("signal_quality_window", Checked::Int(i)) => {
@@ -554,7 +586,7 @@ fn closest_key(key: &str) -> Option<&'static str> {
 
 /// The number of single-letter changes (insert, delete, replace) that turn
 /// `a` into `b`.
-fn edit_distance(a: &str, b: &str) -> usize {
+pub(crate) fn edit_distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut previous: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.chars().enumerate() {
@@ -932,7 +964,7 @@ mod tests {
     #[test]
     fn an_unknown_key_that_is_nowhere_near_lists_the_valid_ones() {
         let message = err("[p]\nbandwidth = 5\n");
-        assert!(message.starts_with("[p] has unrecognized key 'bandwidth'. Valid keys: centre_freq, char_acquire_threshold, "));
+        assert!(message.starts_with("[p] has unrecognized key 'bandwidth'. Valid keys: bandpass, centre_freq, char_acquire_threshold, "));
         assert!(message.contains("signal_quality_window"));
         assert!(message.contains("signal_strength_window"));
         assert!(message.ends_with("For the main settings, see: navwhisper --guide settings"), "{message}");
@@ -944,6 +976,8 @@ mod tests {
             ("devise", "device"),
             ("Device", "device"),
             ("qiuet", "quiet"),
+            ("bandpas", "bandpass"),
+            ("band_pass", "bandpass"),
             ("centre_freq_", "centre_freq"),
             ("frequncy", "frequency"),
             ("loop_gane", "loop_gain"),
@@ -1148,6 +1182,44 @@ mod tests {
     }
 
     #[test]
+    fn bandpass_is_off_by_default_and_can_be_switched_on() {
+        assert!(!Profile::default().bandpass);
+        assert!(valid_keys().contains(&"bandpass"));
+        let off = load("[p]\n").unwrap();
+        assert!(!off.profile.bandpass && !off.set_keys.contains(&"bandpass".to_string()));
+        let on = load("[p]\nbandpass = true\n").unwrap();
+        assert!(on.profile.bandpass && on.set_keys.contains(&"bandpass".to_string()));
+        assert!(!load("[p]\nbandpass = false\n").unwrap().profile.bandpass);
+        assert!(err("[p]\nbandpass = 1\n").contains("bandpass"));
+        assert!(err("[p]\nbandpass = \"yes\"\n").contains("bandpass"));
+    }
+
+    #[test]
+    fn bandpass_needs_a_centre_frequency_the_filter_can_use() {
+        let message = err("[p]\nbandpass = true\ncentre_freq = 200\n");
+        assert_eq!(
+            message,
+            "bandpass = true: the 400 Hz band-pass filter needs centre_freq to be between 300 and 23000 Hz, got 200"
+        );
+        // The tones themselves would be fine at 23500; the filter is what refuses it.
+        assert!(err("[p]\nbandpass = true\ncentre_freq = 23500\n").starts_with("bandpass = true: "));
+        // Without the filter, the same centre frequency is allowed.
+        assert_eq!(load("[p]\ncentre_freq = 200\n").unwrap().profile.centre_freq, 200.0);
+        assert!(load("[p]\nbandpass = true\ncentre_freq = 300\n").is_ok());
+        assert!(load("[p]\nbandpass = true\ncentre_freq = 23000\n").is_ok());
+        // The command line checks again after it changes the setting.
+        let p = Profile { bandpass: true, centre_freq: 150.0, ..Profile::default() };
+        assert!(p.validate().unwrap_err().starts_with("bandpass = true: "));
+    }
+
+    #[test]
+    fn the_pass_band_is_described_around_the_centre_frequency() {
+        assert_eq!(Profile::default().bandpass_range(), "1500 to 1900 Hz (400 Hz wide, around centre_freq)");
+        let p = Profile { centre_freq: 1650.5, ..Profile::default() };
+        assert_eq!(p.bandpass_range(), "1450.5 to 1850.5 Hz (400 Hz wide, around centre_freq)");
+    }
+
+    #[test]
     fn the_guide_documents_every_setting_once_and_only_those() {
         let mut documented: Vec<&str> = SETTING_DOCS.iter().map(|d| d.key).collect();
         let mut used: Vec<&str> = USED.iter().map(|&(k, _)| k).collect();
@@ -1158,5 +1230,7 @@ mod tests {
         let shown: Vec<String> = SETTING_DOCS.iter().map(|d| (d.default)(&defaults)).collect();
         assert!(shown.contains(&"1700.0".to_string()) && shown.contains(&"0.05".to_string()));
         assert!(shown.contains(&"48000".to_string()) && shown.contains(&"\"live\"".to_string()));
+        let bandpass = SETTING_DOCS.iter().find(|d| d.key == "bandpass").expect("bandpass is not documented");
+        assert_eq!((bandpass.default)(&defaults), "false");
     }
 }

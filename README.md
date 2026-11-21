@@ -67,6 +67,8 @@ navwhisper [OPTIONS] [PROFILE]
 | `PROFILE` | The profile (a `[section]`) to use from the settings file. |
 | `--config PATH` | The settings file. Default `navtex.toml`. |
 | `--wav FILE` | Decode this recording. It sets `mode = "file"`; with no profile, the defaults are used. |
+| `--bandpass` | Filter the audio to a band 400 Hz wide around `centre_freq` before decoding, as `bandpass = true` does. See "Band-pass filter" below. |
+| `--no-bandpass` | Decode the audio as it is, even if the profile says `bandpass = true`. |
 | `-q`, `--quiet` | No status messages and no decoded text on the console. Needs `log_dir` or `db_file`. Errors and warnings are still shown. |
 | `--no-quiet` | Show messages and text even if the profile says `quiet = true`. |
 | `--frequency KHZ` | Label the logs with the radio frequency in kHz (for example `518`). It does not tune anything. See "Frequency label" below. |
@@ -102,6 +104,7 @@ the easiest way to write a Windows path.
 | `frequency` | number | none | The radio frequency in kHz, used only as a label (see "Frequency label"). 424, 486, 490, 518 and 4209.5 are the known NAVTEX frequencies; any other positive number is accepted with a warning. |
 | `centre_freq` | number | 1700.0 | Hz, the midpoint of the mark and space tones. They are always 170 Hz apart, so mark = centre + 85 and space = centre - 85. |
 | `tones_inverted` | true/false | false | True if the mark tone is the lower one. |
+| `bandpass` | true/false | false | Filter the audio to a band 400 Hz wide, centred on `centre_freq`, before decoding (see "Band-pass filter"). As `--bandpass`. |
 | `loop_gain` | number | 0.05 | Gain of the bit-clock loop. |
 | `signal_quality_window` | number | 100 | How many bit decisions are averaged for the 00-99 quality reading. |
 
@@ -121,6 +124,21 @@ These ask for something this program does not do, so they are refused:
 `oversample` other than 8, and any `sample_rate` other than 48000.
 `mark_freq` and `space_freq` are no longer used; set `centre_freq` and
 `tones_inverted` instead.
+
+## Band-pass filter
+
+`bandpass = true` (or `--bandpass`) filters the audio before it is decoded,
+for a receiver that passes a wide band of audio. The pass band is 400 Hz wide,
+centred on `centre_freq` (1500 to 1900 Hz for the default 1700 Hz): flat to
+better than 0.1 dB within 150 Hz of the centre, 3 dB down at 200 Hz, 60 dB
+down at 294 Hz. The shape is that of the 400 Hz CW filter in SDR Console. If
+the receiver already filters this narrowly, the filter adds nothing, and it is
+off by default. It does not remove a steady carrier or sideband that is inside
+the band.
+
+`centre_freq` must be between 300 and 23000 Hz when the filter is on. The
+filter delays the audio by about 18 ms and uses less than 0.2 per cent of one
+processor core.
 
 ## Audio input
 
@@ -187,9 +205,13 @@ but is used as given.
 **Run information.** Each time the program starts logging to a database it adds
 a row to a second table, `run_info`, with the time the run started
 (`started_utc`, UTC), the label (`frequency_khz`, NULL if the run had none), the
-audio `centre_freq_hz`, `tones_inverted` (0 or 1) and the `program_version`.
-The `navtex_log` table is not changed, and an existing database gains
-`run_info` on its next run. Keep one database per frequency: if a run's label
+audio `centre_freq_hz`, `tones_inverted` (0 or 1), `bandpass` (0 or 1: whether
+the band-pass filter was on) and the `program_version`. The `navtex_log` table
+is not changed, and an existing database gains `run_info` on its next run. A
+`run_info` table from before the band-pass filter existed gains the `bandpass`
+column on its next run, and its old rows read 0. The text log header has a
+`# Band-pass filter: 1500 to 1900 Hz` line when the filter is on, and none when
+it is off. Keep one database per frequency: if a run's label
 differs from the one the database was last used for (or the run has no label
 though the database was labelled before), a warning is shown, even in quiet
 mode, before any lines are added. The run still goes ahead.
@@ -240,7 +262,7 @@ See the top of the script for what the categories mean.
 | Folder | Contents |
 |---|---|
 | `navwhisper-core/` | The decoder: front end, tone detection, bit clock, soft lock, character set. No dependencies. |
-| `navwhisper-cli/` | The program: settings, quality meter, line assembly, console, text log, database, WAV and live audio, level meter. |
+| `navwhisper-cli/` | The program: settings, band-pass filter, quality meter, line assembly, console, text log, database, WAV and live audio, level meter. |
 | `tools/` | Analysis scripts that read the decoder's databases (Python). |
 | `test-vectors/` | Reference recordings and the expected results. |
 

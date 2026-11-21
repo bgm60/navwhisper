@@ -20,6 +20,8 @@ db_file = 'navtex.db'        # SQLite log of every line (use a local disk)
                              # (with a warning). Use one database per frequency.
 # centre_freq = 1700.0       # Hz, the midpoint of the two tones (170 Hz apart)
 # tones_inverted = false     # true if the mark tone is the lower one
+# bandpass = false           # true: filter the audio to 400 Hz around centre_freq
+                             # first (for a receiver with no narrow filter of its own)
 # loop_gain = 0.05           # bit-clock loop gain
 # signal_quality_window = 100  # decisions averaged for the 00-99 quality reading
 

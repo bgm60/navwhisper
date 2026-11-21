@@ -31,7 +31,8 @@ THE TEXT LOG
 
 One file for each run, in log_dir, named navtex_YYYYMMDD_HHMMSSZ.txt after
 the UTC start time. A few header lines starting with # say when the run
-began, what was decoded and the frequency label if there is one. Each line of
+began, what was decoded, the frequency label if there is one and the band
+of the band-pass filter if it is on. Each line of
 text then starts with the UTC time and the quality:
 
   [20261112 14:51:18 26] ~~~~AU~AW~~~U~~ZCZC BD94
@@ -49,7 +50,8 @@ text are not stored. The columns are:
 
 The table run_info has one row for each time NavWhisper was started on the
 database: started_utc, frequency_khz (empty if the run had no label),
-centre_freq_hz, tones_inverted (0 or 1) and program_version.
+centre_freq_hz, tones_inverted (0 or 1), bandpass (0 or 1, whether the
+band-pass filter was on) and program_version.
 
 You can open the database with any SQLite program, such as DB Browser for
 SQLite, or with the sqlite3 command. Here are some queries to try:
