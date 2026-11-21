@@ -11,13 +11,16 @@
 //! | `centre_freq_hz` | REAL    | the audio centre frequency of the two tones       |
 //! | `tones_inverted` | INTEGER | 1 if mark was the lower tone, else 0              |
 //! | `bandpass`       | INTEGER | 1 if the band-pass filter was on, else 0          |
+//! | `input_rate_hz`  | INTEGER | the sample rate of the audio as it came in        |
 //! | `program_version`| TEXT    | the version of NavWhisper                         |
 //!
 //! The `navtex_log` table is not touched, so programs that read it are
 //! unaffected. An existing database simply gains this table on its next run.
 //! A `run_info` table made before the band-pass filter existed gains the
 //! `bandpass` column on its next run, and its old rows read 0: the filter
-//! was not on, because there was none.
+//! was not on, because there was none. Likewise a table made before the
+//! sample rate was recorded gains `input_rate_hz`, and its old rows read NULL:
+//! the rate is not known.
 //!
 //! Each database is meant to hold one frequency. If a run's label differs
 //! from the one the database was last used for, a warning is returned, so a
@@ -43,6 +46,9 @@ pub struct RunInfo {
     pub tones_inverted: bool,
     /// Whether the band-pass filter was on.
     pub bandpass: bool,
+    /// The sample rate of the audio as it came in, in Hz (the decoder itself
+    /// always works at 48000 Hz).
+    pub input_rate_hz: u32,
 }
 
 /// The warning for a run labelled `now` on a database last used for `last`,
@@ -146,23 +152,28 @@ fn column_names(conn: &Connection) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// Brings a `run_info` table made by an earlier version up to date. Rows
-/// already there get the column's default, 0.
+/// The columns added after the table was first made, in the order they were
+/// added, each with its definition. Rows already in a table that gets one
+/// take its default: 0 for `bandpass`, NULL (not known) for `input_rate_hz`.
+const ADDED_COLUMNS: [(&str, &str); 2] =
+    [("bandpass", "INTEGER NOT NULL DEFAULT 0"), ("input_rate_hz", "INTEGER")];
+
+/// Brings a `run_info` table made by an earlier version up to date.
 fn add_missing_columns(conn: &Connection) -> Result<(), String> {
-    if column_names(conn)?.iter().any(|name| name == "bandpass") {
-        return Ok(());
-    }
-    let added = conn.execute(&format!("ALTER TABLE {TABLE} ADD COLUMN bandpass INTEGER NOT NULL DEFAULT 0"), []);
-    // Another copy of the program, started at the same moment on the same
-    // database, may have added it first: that is just as good.
-    match added {
-        Ok(_) => Ok(()),
-        Err(error) if column_names(conn)?.iter().any(|name| name == "bandpass") => {
-            let _ = error;
-            Ok(())
+    for (name, definition) in ADDED_COLUMNS {
+        if column_names(conn)?.iter().any(|existing| existing == name) {
+            continue;
         }
-        Err(error) => Err(error.to_string()),
+        let added = conn.execute(&format!("ALTER TABLE {TABLE} ADD COLUMN {name} {definition}"), []);
+        // Another copy of the program, started at the same moment on the same
+        // database, may have added it first: that is just as good.
+        match added {
+            Ok(_) => {}
+            Err(_) if column_names(conn)?.iter().any(|existing| existing == name) => {}
+            Err(error) => return Err(error.to_string()),
+        }
     }
+    Ok(())
 }
 
 /// Adds a row for `run` to the database at `path` (making the table if
@@ -182,6 +193,7 @@ pub fn record_run(path: &Path, run: &RunInfo, describe: &dyn Fn(f64) -> String) 
              centre_freq_hz   REAL    NOT NULL,
              tones_inverted   INTEGER NOT NULL,
              bandpass         INTEGER NOT NULL DEFAULT 0,
+             input_rate_hz    INTEGER,
              program_version  TEXT    NOT NULL);"
     ))
     .map_err(|e| e.to_string())?;
@@ -205,8 +217,8 @@ pub fn record_run(path: &Path, run: &RunInfo, describe: &dyn Fn(f64) -> String) 
 
     conn.execute(
         &format!(
-            "INSERT INTO {TABLE} (started_utc, frequency_khz, centre_freq_hz, tones_inverted, bandpass, program_version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
+            "INSERT INTO {TABLE} (started_utc, frequency_khz, centre_freq_hz, tones_inverted, bandpass, input_rate_hz, program_version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
         ),
         rusqlite::params![
             UtcTime::from_system_time(run.started).db_stamp(),
@@ -214,6 +226,7 @@ pub fn record_run(path: &Path, run: &RunInfo, describe: &dyn Fn(f64) -> String) 
             run.centre_freq_hz,
             i64::from(run.tones_inverted),
             i64::from(run.bandpass),
+            i64::from(run.input_rate_hz),
             env!("CARGO_PKG_VERSION"),
         ],
     )
@@ -250,6 +263,7 @@ mod tests {
             centre_freq_hz: 1700.0,
             tones_inverted: false,
             bandpass: false,
+            input_rate_hz: 48_000,
         }
     }
 
@@ -300,6 +314,24 @@ mod tests {
         assert_eq!(bandpass_values(&db), [0, 1, 0]);
     }
 
+    /// The `input_rate_hz` value of every row, oldest first (NULL is None).
+    fn rate_values(path: &Path) -> Vec<Option<i64>> {
+        let conn = Connection::open(path).unwrap();
+        let mut statement = conn.prepare("SELECT input_rate_hz FROM run_info ORDER BY id").unwrap();
+        statement.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn the_input_rate_is_recorded_for_each_run() {
+        let dir = TempDir::new();
+        let db = dir.path().join("a.db");
+        let mut resampled = run(Some(518.0));
+        resampled.input_rate_hz = 44_100;
+        record_run(&db, &run(Some(518.0)), &describe).unwrap();
+        record_run(&db, &resampled, &describe).unwrap();
+        assert_eq!(rate_values(&db), [Some(48_000), Some(44_100)]);
+    }
+
     /// A `run_info` table as the previous version of the program made it,
     /// with two runs in it.
     fn make_old_database(db: &Path) {
@@ -339,9 +371,38 @@ mod tests {
             )
             .unwrap();
         assert_eq!(old, ("2026-11-02 10:00:00".to_string(), 518.0, 1650.0, 1, "0.1.0".to_string()));
-        // A second run does not try to add the column again.
+        // The sample rate was not recorded then: unknown, not 48000.
+        assert_eq!(rate_values(&db), [None, None, Some(48_000)]);
+        // A second run does not try to add the columns again.
         record_run(&db, &run(Some(518.0)), &describe).unwrap();
         assert_eq!(bandpass_values(&db), [0, 0, 1, 0]);
+        assert_eq!(rate_values(&db), [None, None, Some(48_000), Some(48_000)]);
+    }
+
+    #[test]
+    fn a_table_that_has_the_filter_column_but_not_the_rate_gains_only_the_rate() {
+        let dir = TempDir::new();
+        let db = dir.path().join("mid.db");
+        Connection::open(&db)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE run_info (
+                     id               INTEGER PRIMARY KEY,
+                     started_utc      TEXT    NOT NULL,
+                     frequency_khz    REAL,
+                     centre_freq_hz   REAL    NOT NULL,
+                     tones_inverted   INTEGER NOT NULL,
+                     bandpass         INTEGER NOT NULL DEFAULT 0,
+                     program_version  TEXT    NOT NULL);
+                 INSERT INTO run_info (started_utc, frequency_khz, centre_freq_hz, tones_inverted, bandpass, program_version)
+                     VALUES ('2026-11-10 10:00:00', 518.0, 1700.0, 0, 1, '0.2.0');",
+            )
+            .unwrap();
+        let mut resampled = run(Some(518.0));
+        resampled.input_rate_hz = 96_000;
+        record_run(&db, &resampled, &describe).unwrap();
+        assert_eq!(bandpass_values(&db), [1, 0], "what was there is untouched");
+        assert_eq!(rate_values(&db), [None, Some(96_000)]);
     }
 
     #[test]
@@ -351,7 +412,11 @@ mod tests {
         make_old_database(&db);
         assert_eq!(last_frequency(&db).unwrap(), Some(518.0));
         let conn = Connection::open(&db).unwrap();
-        assert!(!column_names(&conn).unwrap().contains(&"bandpass".to_string()), "reading must not upgrade the table");
+        let names = column_names(&conn).unwrap();
+        assert!(
+            !names.contains(&"bandpass".to_string()) && !names.contains(&"input_rate_hz".to_string()),
+            "reading must not upgrade the table"
+        );
         assert!(!dir.path().join("old.db-wal").exists() && !dir.path().join("old.db-shm").exists());
     }
 
@@ -374,7 +439,16 @@ mod tests {
         let names = column_names(&conn).unwrap();
         assert_eq!(
             names,
-            ["id", "started_utc", "frequency_khz", "centre_freq_hz", "tones_inverted", "bandpass", "program_version"]
+            [
+                "id",
+                "started_utc",
+                "frequency_khz",
+                "centre_freq_hz",
+                "tones_inverted",
+                "bandpass",
+                "input_rate_hz",
+                "program_version"
+            ]
         );
         add_missing_columns(&conn).unwrap();
         assert_eq!(column_names(&conn).unwrap(), names);

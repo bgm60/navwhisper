@@ -9,6 +9,10 @@ pub trait AudioSource {
     /// Says what is being decoded, for the log file header.
     fn description(&self) -> String;
 
+    /// The sample rate the audio was recorded at, in Hz. The chunks are
+    /// always at 48 kHz: a source at another rate converts it itself.
+    fn input_rate(&self) -> u32;
+
     /// The next chunk of samples, any length. `Ok(None)` means the audio has
     /// ended. After an `Err` the source is finished, but the chunks already
     /// returned are valid: the caller should still decode them and flush.

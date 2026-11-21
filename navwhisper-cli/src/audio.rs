@@ -127,6 +127,8 @@ pub fn mix_to_mono<T: Copy>(data: &[T], channels: usize, convert: impl Fn(T) -> 
 /// Live audio. Ends (returns `Ok(None)`) when the stop flag is set.
 pub struct LiveSource {
     description: String,
+    /// The rate the device was opened at.
+    rate: u32,
     messages: Receiver<Message>,
     stop: Arc<AtomicBool>,
     warn: Box<dyn Fn(&str)>,
@@ -147,6 +149,7 @@ impl LiveSource {
     ) -> Self {
         LiveSource {
             description: description.to_string(),
+            rate: 48_000,
             messages,
             stop,
             warn,
@@ -181,6 +184,7 @@ impl LiveSource {
         stream.play().map_err(|e| format!("cannot start audio input '{}': {e} {AUDIO_HINT}", device.name))?;
         Ok(LiveSource {
             description: format!("audio input {index}: {}", device.name),
+            rate,
             messages: receiver,
             stop,
             warn,
@@ -206,6 +210,10 @@ impl LiveSource {
 impl AudioSource for LiveSource {
     fn description(&self) -> String {
         self.description.clone()
+    }
+
+    fn input_rate(&self) -> u32 {
+        self.rate
     }
 
     fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, String> {

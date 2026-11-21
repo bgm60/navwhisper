@@ -35,6 +35,6 @@ log_dir = 'logs'
 # --- Decoding a recording; nothing on the console, everything logged ---
 [recording]
 mode = "file"
-wav_file = 'recording.wav'   # 48000 Hz; 8, 16, 24 or 32-bit integer or 32-bit float
+wav_file = 'recording.wav'   # any rate 8000-384000 Hz; 8, 16, 24 or 32-bit integer or 32-bit float
 db_file = 'recording.db'
 quiet = true                 # needs log_dir or db_file

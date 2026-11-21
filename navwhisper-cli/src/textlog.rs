@@ -97,6 +97,9 @@ struct Header<'a> {
     /// The band the band-pass filter passes, such as `1500 to 1900 Hz`, if
     /// the filter is on.
     bandpass: Option<&'a str>,
+    /// The sample rate the audio came in at, if it is not 48000 Hz and so
+    /// was converted.
+    converted_from: Option<u32>,
 }
 
 impl TextLogSink {
@@ -104,13 +107,21 @@ impl TextLogSink {
     /// writes its header. `source` says what is being decoded, `frequency`
     /// (such as `518 kHz`) is the label for the header, if any, and
     /// `bandpass` (such as `1500 to 1900 Hz`) is the band of the band-pass
-    /// filter, if it is on.
-    pub fn create(log_dir: &Path, source: &str, frequency: Option<&str>, bandpass: Option<&str>) -> io::Result<Self> {
+    /// filter, if it is on. `converted_from` is the sample rate of the audio
+    /// if it is not 48000 Hz and so is converted.
+    pub fn create(
+        log_dir: &Path,
+        source: &str,
+        frequency: Option<&str>,
+        bandpass: Option<&str>,
+        converted_from: Option<u32>,
+    ) -> io::Result<Self> {
         TextLogSink::create_with(
             log_dir,
             source,
             frequency,
             bandpass,
+            converted_from,
             Box::new(SystemTime::now),
             Box::new(|message| eprintln!("{message}")),
         )
@@ -122,6 +133,7 @@ impl TextLogSink {
         source: &str,
         frequency: Option<&str>,
         bandpass: Option<&str>,
+        converted_from: Option<u32>,
         mut clock: Box<dyn FnMut() -> SystemTime>,
         warn: Box<dyn FnMut(&str)>,
     ) -> io::Result<Self> {
@@ -137,7 +149,7 @@ impl TextLogSink {
             let file = OpenOptions::new().append(true).create(true).open(&reopen_path)?;
             Ok(Box::new(DiskFile::new(file)) as Box<dyn LogFile>)
         });
-        TextLogSink::from_parts(path, file, reopen, start, Header { source, frequency, bandpass }, clock, warn)
+        TextLogSink::from_parts(path, file, reopen, start, Header { source, frequency, bandpass, converted_from }, clock, warn)
     }
 
     /// Builds the sink from its parts and writes the header.
@@ -158,6 +170,9 @@ impl TextLogSink {
         }
         if let Some(band) = header.bandpass {
             file.write_str(&format!("# Band-pass filter: {band}\n"))?;
+        }
+        if let Some(rate) = header.converted_from {
+            file.write_str(&format!("# Input sample rate: {rate} Hz (converted to 48000 Hz)\n"))?;
         }
         file.write_str("#\n")?;
         file.flush()?;
@@ -327,6 +342,7 @@ mod tests {
                 "test source",
                 None,
                 None,
+                None,
                 Box::new(start_time),
                 Box::new(|message| panic!("unexpected warning: {message}")),
             )
@@ -347,7 +363,7 @@ mod tests {
     fn a_missing_folder_is_created() {
         let dir = TempDir::new();
         let nested = dir.path().join("a").join("b");
-        let mut sink = TextLogSink::create(&nested, "somewhere", None, None).expect("cannot create the log");
+        let mut sink = TextLogSink::create(&nested, "somewhere", None, None, None).expect("cannot create the log");
         sink.line_start(start_time(), 7).unwrap();
         sink.write('A').unwrap();
         sink.close().unwrap();
@@ -361,7 +377,7 @@ mod tests {
     #[test]
     fn the_band_pass_filter_adds_one_header_line_only_when_it_is_on() {
         let dir = TempDir::new();
-        let mut on = TextLogSink::create(dir.path(), "src", Some("518 kHz"), Some("1500 to 1900 Hz")).unwrap();
+        let mut on = TextLogSink::create(dir.path(), "src", Some("518 kHz"), Some("1500 to 1900 Hz"), None).unwrap();
         on.close().unwrap();
         let text = fs::read_to_string(on.path()).unwrap();
         assert!(text.contains("# Source: src\n# Frequency: 518 kHz\n# Band-pass filter: 1500 to 1900 Hz\n#\n"), "{text}");
@@ -369,13 +385,13 @@ mod tests {
 
         // Without a frequency label the filter line follows the source line.
         let dir = TempDir::new();
-        let mut only = TextLogSink::create(dir.path(), "src", None, Some("1450 to 1850 Hz")).unwrap();
+        let mut only = TextLogSink::create(dir.path(), "src", None, Some("1450 to 1850 Hz"), None).unwrap();
         only.close().unwrap();
         let text = fs::read_to_string(only.path()).unwrap();
         assert!(text.contains("# Source: src\n# Band-pass filter: 1450 to 1850 Hz\n#\n"), "{text}");
 
         let dir = TempDir::new();
-        let mut off = TextLogSink::create(dir.path(), "src", Some("518 kHz"), None).unwrap();
+        let mut off = TextLogSink::create(dir.path(), "src", Some("518 kHz"), None, None).unwrap();
         off.close().unwrap();
         let text = fs::read_to_string(off.path()).unwrap();
         assert!(!text.contains("Band-pass"), "{text}");
@@ -385,18 +401,36 @@ mod tests {
     #[test]
     fn a_frequency_label_adds_one_header_line_and_no_label_adds_none() {
         let dir = TempDir::new();
-        let mut labelled = TextLogSink::create(dir.path(), "src", Some("518 kHz"), None).unwrap();
+        let mut labelled = TextLogSink::create(dir.path(), "src", Some("518 kHz"), None, None).unwrap();
         labelled.close().unwrap();
         let text = fs::read_to_string(labelled.path()).unwrap();
         assert!(text.contains("# Source: src\n# Frequency: 518 kHz\n#\n"), "{text}");
         assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 5, "{text}");
 
         let dir = TempDir::new();
-        let mut plain = TextLogSink::create(dir.path(), "src", None, None).unwrap();
+        let mut plain = TextLogSink::create(dir.path(), "src", None, None, None).unwrap();
         plain.close().unwrap();
         let text = fs::read_to_string(plain.path()).unwrap();
         assert!(!text.contains("Frequency"), "{text}");
         assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 4, "{text}");
+    }
+
+    #[test]
+    fn a_converted_input_adds_the_sample_rate_after_the_other_header_lines() {
+        let dir = TempDir::new();
+        let mut log = TextLogSink::create(dir.path(), "src", Some("518 kHz"), Some("1500 to 1900 Hz"), Some(44_100)).unwrap();
+        log.close().unwrap();
+        let text = fs::read_to_string(log.path()).unwrap();
+        let want = "# Source: src\n# Frequency: 518 kHz\n# Band-pass filter: 1500 to 1900 Hz\n\
+                    # Input sample rate: 44100 Hz (converted to 48000 Hz)\n#\n";
+        assert!(text.contains(want), "{text}");
+
+        let dir = TempDir::new();
+        let mut only = TextLogSink::create(dir.path(), "src", None, None, Some(96_000)).unwrap();
+        only.close().unwrap();
+        let text = fs::read_to_string(only.path()).unwrap();
+        assert!(text.contains("# Source: src\n# Input sample rate: 96000 Hz (converted to 48000 Hz)\n#\n"), "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 5, "{text}");
     }
 
     #[test]
@@ -405,7 +439,7 @@ mod tests {
         let blocker = dir.path().join("file");
         fs::write(&blocker, "x").unwrap();
         // A folder cannot be created inside a file.
-        assert!(TextLogSink::create(&blocker.join("logs"), "x", None, None).is_err());
+        assert!(TextLogSink::create(&blocker.join("logs"), "x", None, None, None).is_err());
     }
 
     // ----- failures, with a file that can be made to fail -----
@@ -480,7 +514,7 @@ mod tests {
             Box::new(FakeFile(Rc::clone(&fake))),
             reopen,
             start_time(),
-            Header { source: "fake", frequency: None, bandpass: None },
+            Header { source: "fake", frequency: None, bandpass: None, converted_from: None },
             clock,
             Box::new(move |message| collected.borrow_mut().push(message.to_string())),
         )

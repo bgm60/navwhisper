@@ -63,7 +63,7 @@ mod tests {
     /// events without the final "close" row.
     fn decode_file(path: &str) -> Vec<String> {
         let rows = Rc::new(RefCell::new(Vec::new()));
-        let mut source = WavSource::open(path, 48_000).expect("cannot open the recording");
+        let mut source = WavSource::open(path).expect("cannot open the recording");
         run(&mut source, &mut pipeline(&rows), &AtomicBool::new(false)).expect("decoding failed");
         let mut rows = rows.borrow().clone();
         assert_eq!(rows.pop().as_deref(), Some("close"));
@@ -96,6 +96,9 @@ mod tests {
     impl AudioSource for FailingSource {
         fn description(&self) -> String {
             "test".to_string()
+        }
+        fn input_rate(&self) -> u32 {
+            48_000
         }
         fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, String> {
             match self.chunks.pop_front() {
@@ -143,6 +146,9 @@ mod tests {
     impl AudioSource for StoppingSource<'_> {
         fn description(&self) -> String {
             "test".to_string()
+        }
+        fn input_rate(&self) -> u32 {
+            48_000
         }
         fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, String> {
             if self.handed_out == self.stop_after {

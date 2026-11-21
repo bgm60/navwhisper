@@ -240,6 +240,13 @@ fn bandpass_rows(db: &Path) -> Vec<i64> {
     statement.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
 }
 
+/// The `input_rate_hz` of every run in the database, oldest first.
+fn rate_rows(db: &Path) -> Vec<Option<i64>> {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    let mut statement = conn.prepare("SELECT input_rate_hz FROM run_info ORDER BY id").unwrap();
+    statement.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+}
+
 /// The text of the one log file in a folder.
 fn only_log(dir: &Path) -> String {
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
@@ -297,7 +304,7 @@ fn a_database_from_the_previous_version_is_upgraded_by_the_next_run_and_not_by_a
     assert_eq!(check.status.code(), Some(0), "{}", stdout(&check));
     let conn = rusqlite::Connection::open(&db).unwrap();
     let columns: Vec<String> = conn.prepare("PRAGMA table_info(run_info)").unwrap().query_map([], |r| r.get(1)).unwrap().map(Result::unwrap).collect();
-    assert!(!columns.contains(&"bandpass".to_string()), "{columns:?}");
+    assert!(!columns.contains(&"bandpass".to_string()) && !columns.contains(&"input_rate_hz".to_string()), "{columns:?}");
     drop(conn);
 
     // A run upgrades it. The old row reads 0 and the new one says on.
@@ -305,6 +312,34 @@ fn a_database_from_the_previous_version_is_upgraded_by_the_next_run_and_not_by_a
     assert!(run.status.success(), "{}", stderr(&run));
     assert_eq!(stderr(&run), "", "no warning about the upgrade");
     assert_eq!(bandpass_rows(&db), [0, 1]);
+    // The old run's sample rate is not known; the new one's is.
+    assert_eq!(rate_rows(&db), [None, Some(48_000)]);
+}
+
+#[test]
+fn a_run_records_the_input_rate_in_the_database_and_the_text_log_header() {
+    let dir = TempDir::new("rate-record");
+    let db = dir.0.join("r.db");
+    let converted = dir.0.join("rate44.wav");
+    write_ramp_wav(&converted, 44_100, 44_100);
+    let logs_converted = dir.0.join("logs_converted");
+    let logs_plain = dir.0.join("logs_plain");
+    let body = |wav_file: &str, logs: &Path| {
+        format!("mode = 'file'\nwav_file = '{wav_file}'\ndb_file = {}\nlog_dir = {}\nquiet = true\nfrequency = 518\n", literal(&db), literal(logs))
+    };
+    let first = write_config(&dir, &body(converted.to_str().unwrap(), &logs_converted));
+    let run = run_cli(&["p", "--config", &first]);
+    assert!(run.status.success(), "{}", stderr(&run));
+    let log = only_log(&logs_converted);
+    assert!(log.contains("# Input sample rate: 44100 Hz (converted to 48000 Hz)\n"), "{log}");
+
+    let second = write_config(&dir, &body(&wav(CLIP), &logs_plain));
+    let run = run_cli(&["p", "--config", &second]);
+    assert!(run.status.success(), "{}", stderr(&run));
+    let log = only_log(&logs_plain);
+    assert!(!log.contains("Input sample rate"), "a file at 48000 Hz has no such line: {log}");
+
+    assert_eq!(rate_rows(&db), [Some(44_100), Some(48_000)]);
 }
 
 #[test]
@@ -501,26 +536,53 @@ fn a_missing_file_exits_with_1_and_says_why() {
     assert!(stderr(&output).starts_with("error: cannot open "), "{}", stderr(&output));
 }
 
-#[test]
-fn a_file_at_the_wrong_sample_rate_is_refused_before_decoding() {
-    let dir = TempDir::new("rate");
-    let path = dir.0.join("rate.wav");
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: 44_100,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
-    for i in 0..1000 {
+/// Writes a mono 16-bit WAV at `rate` holding `frames` frames of a ramp.
+fn write_ramp_wav(path: &std::path::Path, rate: u32, frames: usize) {
+    let spec = hound::WavSpec { channels: 1, sample_rate: rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
+    for i in 0..frames {
         writer.write_sample((i % 100) as i16).unwrap();
     }
     writer.finalize().unwrap();
+}
+
+#[test]
+fn a_file_at_a_rate_that_cannot_be_converted_is_refused_before_decoding() {
+    let dir = TempDir::new("rate");
+    let path = dir.0.join("rate.wav");
+    write_ramp_wav(&path, 4_000, 1000);
     let output = run_cli(&["--wav", path.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stdout(&output), "");
     let message = stderr(&output);
-    assert!(message.contains("44100 Hz") && message.contains("48000 Hz"), "{message}");
+    assert!(message.contains("4000 Hz") && message.contains("48000 Hz") && message.contains("not supported"), "{message}");
+}
+
+#[test]
+fn a_file_at_another_rate_is_decoded_and_the_conversion_is_announced() {
+    let dir = TempDir::new("rate44");
+    let path = dir.0.join("rate44.wav");
+    write_ramp_wav(&path, 44_100, 44_100);
+    let output = run_cli(&["--wav", path.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let text = stdout(&output);
+    let want = format!("Decoding file: {}\nResampling from 44100 Hz to 48000 Hz\n", path.display());
+    assert!(text.starts_with(&want), "{text}");
+    // A file already at 48000 Hz says nothing about conversion.
+    let plain = run_cli(&["--wav", &wav(CLIP)]);
+    assert!(!stdout(&plain).contains("Resampling"), "{}", stdout(&plain));
+}
+
+#[test]
+fn the_check_says_when_a_recording_will_be_resampled() {
+    let dir = TempDir::new("check44");
+    let path = dir.0.join("rate44.wav");
+    write_ramp_wav(&path, 44_100, 1000);
+    let output = run_cli(&["--wav", path.to_str().unwrap(), "--check-config"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    // The report wraps long lines, so compare with the wrapping removed.
+    let flat = stdout(&output).split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("can be read (resampling from 44100 Hz to 48000 Hz)"), "{flat}");
 }
 
 #[test]
@@ -1122,20 +1184,13 @@ fn the_messages_the_troubleshooting_and_audio_topics_quote_are_the_ones_the_prog
     assert!(stderr(&unknown).contains("no profile named 'nosuch'") && stderr(&unknown).contains("Available profiles: p"), "{}", stderr(&unknown));
     assert!(flat_trouble.contains("no profile named 'x' in navtex.toml. Available profiles:"));
 
-    // A recording at the wrong rate, and one cut short.
+    // A recording at a rate that cannot be converted, and one cut short.
     let wrong_rate = dir.0.join("rate.wav");
-    {
-        let spec = hound::WavSpec { channels: 1, sample_rate: 44100, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
-        let mut writer = hound::WavWriter::create(&wrong_rate, spec).unwrap();
-        for _ in 0..100 {
-            writer.write_sample(0i16).unwrap();
-        }
-        writer.finalize().unwrap();
-    }
+    write_ramp_wav(&wrong_rate, 4_000, 100);
     let output = run_cli(&["--wav", wrong_rate.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("the sample rate is 44100 Hz, but only 48000 Hz is supported"), "{}", stderr(&output));
-    assert!(flat_trouble.contains("the sample rate is 44100 Hz, but only 48000 Hz is supported"));
+    assert!(stderr(&output).contains("the sample rate 4000 Hz is not supported: rates from 8000 to 384000 Hz can be converted"), "{}", stderr(&output));
+    assert!(flat_trouble.contains("the sample rate 4000 Hz is not supported: rates from 8000 to 384000 Hz can be converted"));
 
     let whole = std::fs::read(wav(CLIP)).unwrap();
     let cut = dir.0.join("cut.wav");

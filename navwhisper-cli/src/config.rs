@@ -261,8 +261,8 @@ pub const SETTING_DOCS: &[SettingDoc] = &[
         key: "wav_file",
         kind: "text",
         default: |_| "none".to_string(),
-        meaning: "The recording to decode. Required when mode = \"file\". Only 48000 Hz recordings are \
-                  supported.",
+        meaning: "The recording to decode. Required when mode = \"file\". A recording at another \
+                  sample rate is converted to 48000 Hz automatically.",
     },
     SettingDoc {
         key: "device",

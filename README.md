@@ -142,8 +142,10 @@ processor core.
 
 ## Audio input
 
-Only 48000 Hz is supported: a recording or a device at any other rate is an
-error (resampling is not implemented). WAV files may hold 8, 16, 24 or 32-bit
+A WAV recording at any rate from 8000 to 384000 Hz is converted to 48000 Hz
+as it is read, using the rate in the file's header (a usual rate such as 44100
+or 96000 Hz; an unusual one is refused). A sound input must still give 48000
+Hz: a device at any other rate is an error. WAV files may hold 8, 16, 24 or 32-bit
 integer or 32-bit float samples; several channels are averaged to one.
 
 Live input uses the system's audio library (WASAPI on Windows, which is the
@@ -206,12 +208,16 @@ but is used as given.
 a row to a second table, `run_info`, with the time the run started
 (`started_utc`, UTC), the label (`frequency_khz`, NULL if the run had none), the
 audio `centre_freq_hz`, `tones_inverted` (0 or 1), `bandpass` (0 or 1: whether
-the band-pass filter was on) and the `program_version`. The `navtex_log` table
+the band-pass filter was on), `input_rate_hz` (the sample rate of the audio as
+it came in) and the `program_version`. The `navtex_log` table
 is not changed, and an existing database gains `run_info` on its next run. A
 `run_info` table from before the band-pass filter existed gains the `bandpass`
-column on its next run, and its old rows read 0. The text log header has a
-`# Band-pass filter: 1500 to 1900 Hz` line when the filter is on, and none when
-it is off. Keep one database per frequency: if a run's label
+column on its next run, and its old rows read 0; one from before the input rate
+was recorded gains `input_rate_hz`, and its old rows read NULL (not known). The
+text log header has a `# Band-pass filter: 1500 to 1900 Hz` line when the
+filter is on, and none when it is off, and a
+`# Input sample rate: 44100 Hz (converted to 48000 Hz)` line when the audio was
+not at 48000 Hz. Keep one database per frequency: if a run's label
 differs from the one the database was last used for (or the run has no label
 though the database was labelled before), a warning is shown, even in quiet
 mode, before any lines are added. The run still goes ahead.

@@ -8,6 +8,7 @@
 use crate::audio::{self, InputInfo};
 use crate::config::{fmt_g, py_float_repr, Device, Mode, Profile, SETTING_DOCS};
 use crate::runinfo;
+use crate::source::AudioSource;
 use crate::wav::WavSource;
 use std::path::Path;
 
@@ -17,7 +18,7 @@ const VALUE_WIDTH: usize = 16;
 /// The width of the margin that holds ok, warning or PROBLEM.
 const LABEL_WIDTH: usize = 11;
 
-/// The one sample rate the decoder takes.
+/// The sample rate the decoder takes.
 const RATE: u32 = 48000;
 
 /// Where a setting's value came from.
@@ -220,7 +221,11 @@ fn source_check(profile: &Profile, devices: Option<&Result<Vec<InputInfo>, Strin
     match profile.mode {
         Mode::File => {
             let path = profile.wav_file.as_deref().unwrap_or_default();
-            match WavSource::open(path, RATE) {
+            match WavSource::open(path) {
+                Ok(source) if source.is_resampled() => ok(format!(
+                    "recording {path} can be read (resampling from {} Hz to {RATE} Hz)",
+                    source.input_rate()
+                )),
                 Ok(_) => ok(format!("recording {path} can be read ({RATE} Hz)")),
                 Err(error) => problem(error),
             }
@@ -502,7 +507,7 @@ mod tests {
     fn database_used_for(db: &std::path::Path, label: Option<f64>) {
         let sink = SqliteLogSink::create(db).unwrap();
         drop(sink);
-        let run = RunInfo { started: SystemTime::now(), frequency_khz: label, centre_freq_hz: 1700.0, tones_inverted: false, bandpass: false };
+        let run = RunInfo { started: SystemTime::now(), frequency_khz: label, centre_freq_hz: 1700.0, tones_inverted: false, bandpass: false, input_rate_hz: 48_000 };
         runinfo::record_run(db, &run, &describe_frequency).unwrap();
     }
 
@@ -592,7 +597,7 @@ mod tests {
         let db = dir.path().join("navtex.db");
         // A running program: its connection stays open, so the -wal and -shm files exist.
         let running = SqliteLogSink::create(&db).unwrap();
-        let run = RunInfo { started: SystemTime::now(), frequency_khz: Some(490.0), centre_freq_hz: 1700.0, tones_inverted: false, bandpass: false };
+        let run = RunInfo { started: SystemTime::now(), frequency_khz: Some(490.0), centre_freq_hz: 1700.0, tones_inverted: false, bandpass: false, input_rate_hz: 48_000 };
         runinfo::record_run(&db, &run, &describe_frequency).unwrap();
         let names = || {
             let mut names: Vec<String> =

@@ -3,7 +3,7 @@ GETTING STARTED
 NavWhisper decodes NAVTEX messages (SITOR-B, 100 baud FSK) from a WAV
 recording or from live audio. The audio must come from a receiver set so that
 the two NAVTEX tones fall at about 1615 Hz and 1785 Hz (a centre of 1700 Hz),
-and the sound must be 48000 Hz.
+and live sound must be 48000 Hz.
 
 Type the commands below at a command prompt: PowerShell on Windows, or a
 terminal on Linux. If Windows says it cannot find "navwhisper", run it from
@@ -17,7 +17,8 @@ STEP 1. TRY IT ON A RECORDING
 The decoded text is printed as it is decoded, exactly as received. A ~ marks
 a character that could not be read, and a ! marks a character where the two
 transmitted copies disagreed. Garbled text is normal for a weak signal. Press
-Ctrl+C to stop early. Only 48000 Hz recordings are supported.
+Ctrl+C to stop early. A recording at another sample rate is converted to
+48000 Hz automatically.
 
 
 STEP 2. FIND YOUR AUDIO INPUT

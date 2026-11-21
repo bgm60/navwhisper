@@ -99,9 +99,11 @@ See the end of "navwhisper --guide audio".
 
 A RECORDING IS REFUSED, OR ENDS EARLY
 
-"the sample rate is 44100 Hz, but only 48000 Hz is supported" means just
-that: recordings at other rates cannot be decoded yet, so record or convert
-the file at 48000 Hz.
+Recordings at other sample rates are converted to 48000 Hz automatically,
+using the rate in the file's header. "the sample rate 4000 Hz is not
+supported: rates from 8000 to 384000 Hz can be converted" means the
+recording's rate is outside that range (or is an unusual rate), so convert
+the file to a usual rate such as 44100 or 48000 Hz first.
 
 "the file ended early or is damaged" means that the WAV file is cut short.
 NavWhisper decodes as much as there is, then reports the problem and stops

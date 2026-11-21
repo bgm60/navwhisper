@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn a_recording_gives_ten_readings_a_second_and_the_pipeline_quality() {
         let path = testutil::vector_path("real_clip1", "input.wav");
-        let mut source = WavSource::open(&path, 48_000).unwrap();
+        let mut source = WavSource::open(&path).unwrap();
         let samples = testutil::read_wav(&path).len();
         let mut pipeline = Pipeline::with_defaults(LineAssembler::new(Vec::new()));
         let mut out = Vec::new();

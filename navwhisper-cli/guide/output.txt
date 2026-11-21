@@ -51,7 +51,8 @@ text are not stored. The columns are:
 The table run_info has one row for each time NavWhisper was started on the
 database: started_utc, frequency_khz (empty if the run had no label),
 centre_freq_hz, tones_inverted (0 or 1), bandpass (0 or 1, whether the
-band-pass filter was on) and program_version.
+band-pass filter was on), input_rate_hz (the sample rate of the audio as it
+came in; empty in rows from before it was recorded) and program_version.
 
 You can open the database with any SQLite program, such as DB Browser for
 SQLite, or with the sqlite3 command. Here are some queries to try:

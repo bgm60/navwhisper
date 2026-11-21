@@ -9,12 +9,14 @@
 //!   8-bit samples are centred on 128 first; 32-bit float samples are used as they are;
 //! * more than one channel is averaged to mono, adding in single precision
 //!   in channel order and dividing by the channel count, like numpy's `mean`;
-//! * the sample rate must already be the decoder's (48 kHz): resampling is
-//!   not implemented, so any other rate is an error.
+//! * a recording at another sample rate is converted to the decoder's 48 kHz
+//!   as it is read (see [`crate::resample`]), using the rate in the file's own
+//!   header; at 48 kHz the samples are passed on unchanged.
 //!
 //! Supported: WAV files holding 8, 16, 24 or 32-bit integer samples or 32-bit
 //! float samples. Other file types and sample formats are reported as errors.
 
+use crate::resample::{Resampler, OUTPUT_RATE};
 use crate::source::AudioSource;
 use hound::{SampleFormat, WavReader};
 use std::fs::File;
@@ -30,16 +32,22 @@ pub struct WavSource {
     bits: u16,
     channels: usize,
     block_frames: usize,
+    /// The sample rate in the file's header.
+    input_rate: u32,
+    resampler: Resampler,
     /// An error found part-way through a block, reported after the samples
     /// read before it have been handed over.
     pending_error: Option<String>,
+    /// The end of the file has been reached; what is left is the resampler's
+    /// last samples (in `tail`) and then the error, if any, or the end.
     finished: bool,
+    tail: Vec<f32>,
 }
 
 impl WavSource {
-    /// Opens a WAV file, checking that it is a supported format at
-    /// `required_rate` Hz.
-    pub fn open(path: &str, required_rate: u32) -> Result<Self, String> {
+    /// Opens a WAV file, checking that it is a supported format and that its
+    /// sample rate can be converted to 48 kHz.
+    pub fn open(path: &str) -> Result<Self, String> {
         let file = File::open(path).map_err(|e| format!("cannot open {path}: {e}"))?;
         let reader = WavReader::new(BufReader::new(file)).map_err(|e| describe(path, &e))?;
         let spec = reader.spec();
@@ -50,13 +58,7 @@ impl WavSource {
         if !supported {
             return Err(describe(path, &hound::Error::Unsupported));
         }
-        if spec.sample_rate != required_rate {
-            return Err(format!(
-                "{path}: the sample rate is {} Hz, but only {required_rate} Hz is supported \
-                 (resampling is not implemented)",
-                spec.sample_rate
-            ));
-        }
+        let resampler = Resampler::new(spec.sample_rate).map_err(|reason| format!("{path}: {reason}"))?;
         Ok(WavSource {
             path: path.to_string(),
             reader,
@@ -64,9 +66,17 @@ impl WavSource {
             bits: spec.bits_per_sample,
             channels: usize::from(spec.channels),
             block_frames: BLOCK_FRAMES,
+            input_rate: spec.sample_rate,
+            resampler,
             pending_error: None,
             finished: false,
+            tail: Vec::new(),
         })
+    }
+
+    /// True if the recording is converted from another rate to 48 kHz.
+    pub fn is_resampled(&self) -> bool {
+        self.input_rate != OUTPUT_RATE
     }
 
     /// Changes how many frames are read at a time (tests use small blocks).
@@ -114,32 +124,46 @@ impl AudioSource for WavSource {
         format!("WAV file '{}'", self.path)
     }
 
+    /// The sample rate in the recording's header.
+    fn input_rate(&self) -> u32 {
+        self.input_rate
+    }
+
     fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, String> {
-        if let Some(error) = self.pending_error.take() {
-            self.finished = true;
-            return Err(error);
-        }
-        if self.finished {
-            return Ok(None);
-        }
-        let (block, problem) = match self.format {
-            SampleFormat::Float => self.read_block::<f32>(|sample| sample),
-            SampleFormat::Int => {
-                // A power of two, so the scaling is exact.
-                let scale = 1.0 / (1_u64 << (self.bits - 1)) as f32;
-                self.read_block::<i32>(move |sample| sample as f32 * scale)
+        loop {
+            if self.finished {
+                // The resampler's last samples, then the error (if the file
+                // was damaged), then the end.
+                if !self.tail.is_empty() {
+                    return Ok(Some(std::mem::take(&mut self.tail)));
+                }
+                return match self.pending_error.take() {
+                    Some(error) => Err(error),
+                    None => Ok(None),
+                };
             }
-        };
-        if let Some(error) = problem {
-            if block.is_empty() {
-                self.finished = true;
-                return Err(error);
+            let (block, problem) = match self.format {
+                SampleFormat::Float => self.read_block::<f32>(|sample| sample),
+                SampleFormat::Int => {
+                    // A power of two, so the scaling is exact.
+                    let scale = 1.0 / (1_u64 << (self.bits - 1)) as f32;
+                    self.read_block::<i32>(move |sample| sample as f32 * scale)
+                }
+            };
+            if problem.is_some() || block.len() < self.block_frames {
+                self.finished = true; // the end of the data, or the damage
+                self.pending_error = problem;
             }
-            self.pending_error = Some(error);
-        } else if block.len() < self.block_frames {
-            self.finished = true; // the end of the data
+            let converted = self.resampler.process(&block);
+            if self.finished {
+                self.tail = self.resampler.finish();
+            }
+            // A short block can give nothing yet while the resampler waits
+            // for more: read on.
+            if !converted.is_empty() {
+                return Ok(Some(converted));
+            }
         }
-        if block.is_empty() { Ok(None) } else { Ok(Some(block)) }
     }
 }
 
@@ -189,7 +213,7 @@ mod tests {
     #[test]
     fn every_format_gives_python_samples_exactly() {
         for name in FORMATS {
-            let source = WavSource::open(&format_path(name, "wav"), 48_000).expect(name);
+            let source = WavSource::open(&format_path(name, "wav")).expect(name);
             let got = read_all(source);
             let want = python_samples(name);
             assert_eq!(got.len(), want.len(), "{name}: number of samples");
@@ -205,7 +229,7 @@ mod tests {
         for name in ["stereo_16", "three_16", "mono_24"] {
             let want = python_samples(name);
             for block in [1, 7, 1000, 4096, 10_000] {
-                let source = WavSource::open(&format_path(name, "wav"), 48_000).unwrap().with_block_frames(block);
+                let source = WavSource::open(&format_path(name, "wav")).unwrap().with_block_frames(block);
                 assert_eq!(read_all(source), want, "{name}: block of {block} frames");
             }
         }
@@ -223,7 +247,7 @@ mod tests {
 
     #[test]
     fn it_describes_the_file() {
-        let source = WavSource::open(&format_path("mono_16", "wav"), 48_000).unwrap();
+        let source = WavSource::open(&format_path("mono_16", "wav")).unwrap();
         assert!(source.description().starts_with("WAV file '"));
         assert!(source.description().ends_with("mono_16.wav'"));
     }
@@ -245,21 +269,104 @@ mod tests {
         writer.finalize().unwrap();
     }
 
+    /// Writes a mono 16-bit WAV at `rate` holding a 1700 Hz tone, `frames` long.
+    fn write_tone(path: &std::path::Path, rate: u32, frames: usize) {
+        let spec = hound::WavSpec { channels: 1, sample_rate: rate, bits_per_sample: 16, sample_format: SampleFormat::Int };
+        let mut writer = hound::WavWriter::create(path, spec).unwrap();
+        for i in 0..frames {
+            let phase = 2.0 * std::f64::consts::PI * 1700.0 * i as f64 / f64::from(rate);
+            writer.write_sample((16_000.0 * phase.sin()) as i16).unwrap();
+        }
+        writer.finalize().unwrap();
+    }
+
     #[test]
-    fn a_wrong_sample_rate_is_an_error_naming_both_rates() {
+    fn a_recording_at_another_rate_is_converted_to_48000_using_its_own_header_rate() {
         let dir = TempDir::new();
-        let path = dir.path().join("rate.wav");
-        write_wav(&path, 44_100, 1, 100);
-        let error = WavSource::open(path.to_str().unwrap(), 48_000).err().expect("should be refused");
-        assert!(error.contains("44100 Hz") && error.contains("48000 Hz"), "{error}");
-        assert!(error.contains("resampling is not implemented"), "{error}");
+        for rate in [44_100u32, 96_000, 8_000, 22_050] {
+            let path = dir.path().join(format!("tone{rate}.wav"));
+            let frames = rate as usize; // one second
+            write_tone(&path, rate, frames);
+            let source = WavSource::open(path.to_str().unwrap()).unwrap();
+            assert_eq!(source.input_rate(), rate);
+            assert!(source.is_resampled());
+            let out = read_all(source);
+            assert_eq!(out.len(), 48_000, "{rate} Hz: one second in, one second out");
+            // The tone is still 1700 Hz and in step with the exact sine (16000/32768 amplitude).
+            let worst = (2_000..out.len() - 2_000)
+                .map(|k| {
+                    let want = 16_000.0 / 32_768.0 * (2.0 * std::f64::consts::PI * 1700.0 * k as f64 / 48_000.0).sin();
+                    (f64::from(out[k]) - want).abs()
+                })
+                .fold(0.0, f64::max);
+            assert!(worst < 3.0e-4, "{rate} Hz: largest error {worst:.2e}");
+        }
+    }
+
+    #[test]
+    fn a_recording_at_48000_is_not_resampled() {
+        let source = WavSource::open(&format_path("mono_16", "wav")).unwrap();
+        assert_eq!(source.input_rate(), 48_000);
+        assert!(!source.is_resampled());
+    }
+
+    #[test]
+    fn the_converted_audio_does_not_depend_on_the_block_size() {
+        let dir = TempDir::new();
+        let path = dir.path().join("blocks.wav");
+        write_tone(&path, 44_100, 30_000);
+        let whole = read_all(WavSource::open(path.to_str().unwrap()).unwrap());
+        assert_eq!(whole.len(), (30_000u64 * 160).div_ceil(147) as usize);
+        for block in [1, 7, 147, 1000, 100_000] {
+            let mut source = WavSource::open(path.to_str().unwrap()).unwrap().with_block_frames(block);
+            let mut out = Vec::new();
+            while let Some(chunk) = source.next_chunk().unwrap() {
+                assert!(!chunk.is_empty(), "block of {block} frames: an empty chunk was returned");
+                out.extend(chunk);
+            }
+            assert_eq!(out, whole, "block of {block} frames");
+        }
+    }
+
+    #[test]
+    fn a_rate_that_cannot_be_converted_is_an_error_naming_the_file_and_the_rate() {
+        let dir = TempDir::new();
+        for (rate, wanted) in [(4_000u32, "4000 Hz"), (44_101, "44101 Hz"), (500_000, "500000 Hz")] {
+            let path = dir.path().join("rate.wav");
+            write_wav(&path, rate, 1, 100);
+            let error = WavSource::open(path.to_str().unwrap()).err().expect("should be refused");
+            assert!(error.starts_with(path.to_str().unwrap()) && error.contains(wanted), "{error}");
+            assert!(error.contains("48000 Hz"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_recording_at_another_rate_gives_all_it_can_before_the_error() {
+        let dir = TempDir::new();
+        let path = dir.path().join("cut44.wav");
+        write_wav(&path, 44_100, 1, 10_000);
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes.truncate(44 + 2 * 6000 + 1); // 6,000 whole frames and half of the next
+        std::fs::write(&path, &bytes).unwrap();
+        let mut source = WavSource::open(path.to_str().unwrap()).unwrap().with_block_frames(1000);
+        let mut out = 0;
+        let error = loop {
+            match source.next_chunk() {
+                Ok(Some(chunk)) => out += chunk.len(),
+                Ok(None) => panic!("the damage should have been reported"),
+                Err(error) => break error,
+            }
+        };
+        assert_eq!(out, (6000u64 * 160).div_ceil(147) as usize, "everything that was read comes out, the end included");
+        assert!(error.contains("the file ended early or is damaged"), "{error}");
+        assert_eq!(source.next_chunk(), Ok(None));
     }
 
     #[test]
     fn a_missing_file_is_an_error() {
         let dir = TempDir::new();
         let path = dir.path().join("nothing.wav");
-        let error = WavSource::open(path.to_str().unwrap(), 48_000).err().expect("should fail");
+        let error = WavSource::open(path.to_str().unwrap()).err().expect("should fail");
         assert!(error.starts_with("cannot open "), "{error}");
     }
 
@@ -268,11 +375,11 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("text.wav");
         std::fs::write(&path, "this is not audio at all, it is just some text").unwrap();
-        let error = WavSource::open(path.to_str().unwrap(), 48_000).err().expect("should fail");
+        let error = WavSource::open(path.to_str().unwrap()).err().expect("should fail");
         assert!(error.contains("not a readable WAV file"), "{error}");
         // And an empty file.
         std::fs::write(&path, "").unwrap();
-        assert!(WavSource::open(path.to_str().unwrap(), 48_000).is_err());
+        assert!(WavSource::open(path.to_str().unwrap()).is_err());
     }
 
     #[test]
@@ -296,7 +403,7 @@ mod tests {
         bytes.extend(data_len.to_le_bytes());
         bytes.extend(vec![0u8; data_len as usize]);
         std::fs::write(&path, bytes).unwrap();
-        let error = WavSource::open(path.to_str().unwrap(), 48_000).err().expect("should be refused");
+        let error = WavSource::open(path.to_str().unwrap()).err().expect("should be refused");
         // The reader library turns this away itself ("bits per sample is not 32");
         // if it ever let it through, our own check says "unsupported WAV format".
         assert!(
@@ -310,7 +417,7 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("empty.wav");
         write_wav(&path, 48_000, 2, 0);
-        let mut source = WavSource::open(path.to_str().unwrap(), 48_000).unwrap();
+        let mut source = WavSource::open(path.to_str().unwrap()).unwrap();
         assert_eq!(source.next_chunk(), Ok(None));
         assert_eq!(source.next_chunk(), Ok(None), "asking again is harmless");
     }
@@ -320,7 +427,7 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("short.wav");
         write_wav(&path, 48_000, 1, 10);
-        let mut source = WavSource::open(path.to_str().unwrap(), 48_000).unwrap();
+        let mut source = WavSource::open(path.to_str().unwrap()).unwrap();
         let chunk = source.next_chunk().unwrap().unwrap();
         assert_eq!(chunk.len(), 10);
         assert_eq!(source.next_chunk(), Ok(None));
@@ -335,7 +442,7 @@ mod tests {
         bytes.truncate(44 + 4 * 6000 + 2); // 6,000 whole frames and half of the next
         std::fs::write(&path, &bytes).unwrap();
 
-        let mut source = WavSource::open(path.to_str().unwrap(), 48_000).unwrap();
+        let mut source = WavSource::open(path.to_str().unwrap()).unwrap();
         let mut frames = 0;
         let error = loop {
             match source.next_chunk() {

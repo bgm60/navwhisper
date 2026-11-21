@@ -67,7 +67,7 @@ struct Cli {
     #[arg(long, value_name = "PATH", default_value = "navtex.toml", help_heading = "Settings")]
     config: String,
 
-    /// Decode a 48000 Hz WAV recording instead of live audio
+    /// Decode a WAV recording instead of live audio
     #[arg(long, value_name = "FILE", help_heading = "Settings")]
     wav: Option<String>,
 
@@ -252,9 +252,12 @@ fn main() -> ExitCode {
     let mut source: Box<dyn AudioSource> = match profile.mode {
         Mode::File => {
             let wav_file = profile.wav_file.as_deref().unwrap_or_default();
-            match WavSource::open(wav_file, rate) {
+            match WavSource::open(wav_file) {
                 Ok(source) => {
                     say(&format!("Decoding file: {wav_file}"));
+                    if source.is_resampled() {
+                        say(&format!("Resampling from {} Hz to {rate} Hz", source.input_rate()));
+                    }
                     Box::new(source)
                 }
                 Err(error) => {
@@ -306,7 +309,7 @@ fn main() -> ExitCode {
         if !quiet {
             sinks.push(Box::new(ConsoleSink::stdout()));
         }
-        if let Err(error) = open_logs(&profile, &source.description(), &mut sinks, &say) {
+        if let Err(error) = open_logs(&profile, &source.description(), source.input_rate(), &mut sinks, &say) {
             // Close what was opened, so no log is left half-written.
             for sink in &mut sinks {
                 if let Err(e) = sink.close() {
@@ -426,13 +429,15 @@ fn list_devices() -> ExitCode {
 fn open_logs(
     profile: &Profile,
     source: &str,
+    input_rate: u32,
     sinks: &mut Vec<Box<dyn LineSink>>,
     say: &dyn Fn(&str),
 ) -> Result<(), String> {
     if let Some(dir) = profile.log_dir.as_deref().filter(|s| !s.is_empty()) {
         let frequency = profile.frequency_label();
         let band = profile.bandpass.then(|| profile.bandpass_band());
-        let log = TextLogSink::create(Path::new(dir), source, frequency.as_deref(), band.as_deref())
+        let converted_from = (input_rate != 48_000).then_some(input_rate);
+        let log = TextLogSink::create(Path::new(dir), source, frequency.as_deref(), band.as_deref(), converted_from)
             .map_err(|e| format!("{dir}: {e}"))?;
         say(&format!("Logging decoded text to: {}", log.path().display()));
         sinks.push(Box::new(log));
@@ -447,6 +452,7 @@ fn open_logs(
             centre_freq_hz: profile.centre_freq,
             tones_inverted: profile.tones_inverted,
             bandpass: profile.bandpass,
+            input_rate_hz: input_rate,
         };
         match runinfo::record_run(db.path(), &run, &|f| format!("{} kHz", config::fmt_g(f))) {
             Ok(warnings) => {
