@@ -108,6 +108,7 @@ pub fn value_text(profile: &Profile, key: &str) -> String {
         "centre_freq" => py_float_repr(profile.centre_freq),
         "tones_inverted" => profile.tones_inverted.to_string(),
         "bandpass" => profile.bandpass.to_string(),
+        "strict_cr_lf" => profile.strict_cr_lf.to_string(),
         "loop_gain" => py_float_repr(profile.loop_gain),
         "signal_quality_window" => profile.signal_quality_window.to_string(),
         "sample_rate" => profile.sample_rate.to_string(),
@@ -167,6 +168,9 @@ pub fn report(inputs: &Inputs) -> Report {
     }
     if profile.bandpass {
         checks.push(ok(format!("band-pass filter: on, {}", profile.bandpass_range())));
+    }
+    if profile.strict_cr_lf {
+        checks.push(ok("strict CR/LF: on (a CR or LF without its partner is shown as a space)"));
     }
     for text in inputs.warnings {
         checks.push(warning(text.clone()));

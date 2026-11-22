@@ -69,6 +69,8 @@ navwhisper [OPTIONS] [PROFILE]
 | `--wav FILE` | Decode this recording. It sets `mode = "file"`; with no profile, the defaults are used. |
 | `--bandpass` | Filter the audio to a band 400 Hz wide around `centre_freq` before decoding, as `bandpass = true` does. See "Band-pass filter" below. |
 | `--no-bandpass` | Decode the audio as it is, even if the profile says `bandpass = true`. |
+| `--strict-cr-lf` | Show a CR or LF without its partner as a space instead of ending the line, as `strict_cr_lf = true` does. |
+| `--no-strict-cr-lf` | End a line at every CR or LF, even if the profile says `strict_cr_lf = true`. |
 | `-q`, `--quiet` | No status messages and no decoded text on the console. Needs `log_dir` or `db_file`. Errors and warnings are still shown. |
 | `--no-quiet` | Show messages and text even if the profile says `quiet = true`. |
 | `--frequency KHZ` | Label the logs with the radio frequency in kHz (for example `518`). It does not tune anything. See "Frequency label" below. |
@@ -105,6 +107,7 @@ the easiest way to write a Windows path.
 | `centre_freq` | number | 1700.0 | Hz, the midpoint of the mark and space tones. They are always 170 Hz apart, so mark = centre + 85 and space = centre - 85. |
 | `tones_inverted` | true/false | false | True if the mark tone is the lower one. |
 | `bandpass` | true/false | false | Filter the audio to a band 400 Hz wide, centred on `centre_freq`, before decoding (see "Band-pass filter"). As `--bandpass`. |
+| `strict_cr_lf` | true/false | false | A CR or LF ends a line only when the other one comes straight after it (either order); on its own it is shown as a space. Stops weak decodes breaking into many short lines. As `--strict-cr-lf`. |
 | `loop_gain` | number | 0.05 | Gain of the bit-clock loop. |
 | `signal_quality_window` | number | 100 | How many bit decisions are averaged for the 00-99 quality reading. |
 

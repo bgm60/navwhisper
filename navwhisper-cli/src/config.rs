@@ -67,6 +67,8 @@ pub struct Profile {
     pub tones_inverted: bool,
     /// Filter the audio to a 400 Hz band around `centre_freq` before decoding.
     pub bandpass: bool,
+    /// A run of CR and LF characters is a line ending only if it holds both.
+    pub strict_cr_lf: bool,
     pub loop_gain: f64,
     pub signal_quality_window: i64,
     /// The radio frequency in kHz that the logs are labelled with. It does
@@ -87,6 +89,7 @@ impl Default for Profile {
             centre_freq: 1700.0,
             tones_inverted: false,
             bandpass: false,
+            strict_cr_lf: false,
             loop_gain: 0.05,
             signal_quality_window: 100,
             frequency_khz: None,
@@ -262,6 +265,7 @@ const USED: &[(&str, Kind)] = &[
     ("centre_freq", Kind::Float),
     ("tones_inverted", Kind::Bool),
     ("bandpass", Kind::Bool),
+    ("strict_cr_lf", Kind::Bool),
     ("loop_gain", Kind::Float),
     ("signal_quality_window", Kind::Int),
     ("frequency", Kind::Float),
@@ -352,6 +356,16 @@ pub const SETTING_DOCS: &[SettingDoc] = &[
         meaning: "Filter the audio to a band 400 Hz wide, centred on centre_freq, before it is decoded. Use it \
                   when the receiver passes a wide band of audio; if the receiver already has a narrow filter \
                   (a 400 Hz CW filter, say) it adds nothing. It needs centre_freq between 300 and 23000 Hz.",
+    },
+    SettingDoc {
+        key: "strict_cr_lf",
+        kind: "true or false",
+        default: |p| p.strict_cr_lf.to_string(),
+        meaning: "Treat a carriage return (CR) or line feed (LF) as the end of a line only when the other one \
+                  comes straight after it, in either order. A CR or LF on its own is almost always a damaged \
+                  character in a weak signal, so with this on it is shown as a space and the line carries on. \
+                  This stops weak decodes breaking into many short lines. A lone CR or LF is held back until the \
+                  next character, a fraction of a second.",
     },
     SettingDoc {
         key: "loop_gain",
@@ -491,6 +505,7 @@ pub fn parse_profile(text: &str, config_path: &str, profile_name: &str) -> Resul
             ("centre_freq", Checked::Float(f)) => profile.centre_freq = f,
             ("tones_inverted", Checked::Bool(b)) => profile.tones_inverted = b,
             ("bandpass", Checked::Bool(b)) => profile.bandpass = b,
+            ("strict_cr_lf", Checked::Bool(b)) => profile.strict_cr_lf = b,
             ("loop_gain", Checked::Float(f)) => profile.loop_gain = f,
             ("frequency", Checked::Float(f)) => profile.frequency_khz = Some(f),
             ("signal_quality_window", Checked::Int(i)) => {
@@ -1278,6 +1293,21 @@ mod tests {
         assert!(!load("[p]\nbandpass = false\n").unwrap().profile.bandpass);
         assert!(err("[p]\nbandpass = 1\n").contains("bandpass"));
         assert!(err("[p]\nbandpass = \"yes\"\n").contains("bandpass"));
+    }
+
+    #[test]
+    fn strict_cr_lf_is_off_by_default_and_can_be_switched_on() {
+        assert!(!Profile::default().strict_cr_lf);
+        assert!(valid_keys().contains(&"strict_cr_lf"));
+        let off = load("[p]\n").unwrap();
+        assert!(!off.profile.strict_cr_lf && !off.set_keys.contains(&"strict_cr_lf".to_string()));
+        let on = load("[p]\nstrict_cr_lf = true\n").unwrap();
+        assert!(on.profile.strict_cr_lf && on.set_keys.contains(&"strict_cr_lf".to_string()));
+        assert!(!load("[p]\nstrict_cr_lf = false\n").unwrap().profile.strict_cr_lf);
+        assert!(err("[p]\nstrict_cr_lf = 1\n").contains("strict_cr_lf"));
+        assert!(err("[p]\nstrict_cr_lf = \"on\"\n").contains("strict_cr_lf"));
+        // A misspelling is corrected to the real key.
+        assert!(err("[p]\nstrict_crlf = true\n").contains("strict_cr_lf"));
     }
 
     #[test]

@@ -86,7 +86,7 @@ fn help_succeeds_and_describes_the_options() {
         assert!(output.status.success());
         let text = stdout(&output);
         for want in [
-            "Usage: navwhisper", "--wav <FILE>", "--config <PATH>", "--quiet", "--no-quiet", "--bandpass", "--no-bandpass", "--frequency <KHZ>", "--guide", "--list-devices", "--level",
+            "Usage: navwhisper", "--wav <FILE>", "--config <PATH>", "--quiet", "--no-quiet", "--bandpass", "--no-bandpass", "--strict-cr-lf", "--no-strict-cr-lf", "--frequency <KHZ>", "--guide", "--list-devices", "--level",
             "Exit status", "Ctrl+C",
         ] {
             assert!(text.contains(want), "{flag}: missing {want:?} in\n{text}");
@@ -385,6 +385,79 @@ fn the_check_shows_the_filter_setting_and_the_band_it_passes() {
     let default = run_cli(&["--wav", &wav(CLIP), "--check-config"]);
     let row = stdout(&default).lines().find(|l| l.trim_start().starts_with("bandpass")).unwrap().to_string();
     assert!(row.contains("false") && row.ends_with("(default)"), "{row}");
+}
+
+#[test]
+fn strict_cr_lf_shows_a_lone_cr_as_a_space_and_says_it_is_on() {
+    let on = run_cli(&["--wav", &wav(CLIP), "--strict-cr-lf"]);
+    assert!(on.status.success(), "{}", stderr(&on));
+    let text = stdout(&on);
+    assert!(
+        text.starts_with("Strict CR/LF: on (a CR or LF without its partner is shown as a space)\nDecoding file: "),
+        "{text}"
+    );
+    assert!(text.contains("\nU LIT DEPTH REPORTED REPORTED=\r\n"), "the lone CR should be a space: {text:?}");
+    assert!(flat(&text).contains("ZCZC BD94") && flat(&text).contains("ZCZC EE05"), "{text}");
+    // Without it the lone CR ends the line, as before.
+    let off = run_cli(&["--wav", &wav(CLIP)]);
+    assert!(stdout(&off).contains("\nU\rLIT DEPTH REPORTED REPORTED=\r\n"), "{:?}", stdout(&off));
+    assert!(!stdout(&off).contains("Strict"), "{}", stdout(&off));
+}
+
+#[test]
+fn strict_cr_lf_changes_nothing_in_a_recording_with_only_proper_line_endings() {
+    let off = stdout(&run_cli(&["--wav", &wav("synth_clean_seed2")]));
+    let on = run_cli(&["--wav", &wav("synth_clean_seed2"), "--strict-cr-lf"]);
+    let on = stdout(&on);
+    let on: String = on.split_once('\n').map(|(_, rest)| rest.to_string()).unwrap();
+    assert_eq!(off, on);
+}
+
+#[test]
+fn no_strict_cr_lf_overrides_the_profile_and_the_two_options_cannot_be_combined() {
+    let dir = TempDir::new("strict-override");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nstrict_cr_lf = true\n", wav(CLIP)));
+    let on = run_cli(&["p", "--config", &config]);
+    assert!(stdout(&on).starts_with("Strict CR/LF: on"), "{}", stdout(&on));
+    let off = run_cli(&["p", "--config", &config, "--no-strict-cr-lf"]);
+    assert!(off.status.success(), "{}", stderr(&off));
+    assert!(!stdout(&off).contains("Strict"), "{}", stdout(&off));
+    assert_eq!(stdout(&off), stdout(&run_cli(&["--wav", &wav(CLIP)])));
+
+    let check = run_cli(&["p", "--config", &config, "--check-config", "--no-strict-cr-lf"]);
+    let text = stdout(&check);
+    let row = text.lines().find(|l| l.trim_start().starts_with("strict_cr_lf")).unwrap().to_string();
+    assert!(row.contains("false") && row.ends_with("(command line)"), "{row}");
+    assert!(!text.contains("strict CR/LF: on"), "{text}");
+
+    let both = run_cli(&["p", "--config", &config, "--strict-cr-lf", "--no-strict-cr-lf"]);
+    assert_eq!(both.status.code(), Some(2));
+    assert!(stderr(&both).contains("--strict-cr-lf") && stderr(&both).contains("--no-strict-cr-lf"), "{}", stderr(&both));
+}
+
+#[test]
+fn the_check_shows_the_strict_cr_lf_setting() {
+    let dir = TempDir::new("strict-check");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nstrict_cr_lf = true\n", wav(CLIP)));
+    let output = run_cli(&["p", "--config", &config, "--check-config"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    let text = stdout(&output);
+    let row = text.lines().find(|l| l.trim_start().starts_with("strict_cr_lf")).unwrap().to_string();
+    assert!(row.contains("true") && !row.contains("("), "set in the file, so no note: {row}");
+    assert!(flat(&text).contains("strict CR/LF: on"), "{text}");
+    let default = run_cli(&["--wav", &wav(CLIP), "--check-config"]);
+    let row = stdout(&default).lines().find(|l| l.trim_start().starts_with("strict_cr_lf")).unwrap().to_string();
+    assert!(row.contains("false") && row.ends_with("(default)"), "{row}");
+    assert!(!stdout(&default).contains("strict CR/LF: on"), "{}", stdout(&default));
+}
+
+#[test]
+fn a_strict_cr_lf_value_that_is_not_true_or_false_is_refused() {
+    let dir = TempDir::new("strict-bad");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nstrict_cr_lf = \"on\"\n", wav(CLIP)));
+    let output = run_cli(&["p", "--config", &config]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("strict_cr_lf"), "{}", stderr(&output));
 }
 
 #[test]

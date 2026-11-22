@@ -85,6 +85,15 @@ struct Cli {
     #[arg(long, help_heading = "Settings")]
     no_bandpass: bool,
 
+    /// Show a CR or LF without its partner as a space instead of ending the
+    /// line, as strict_cr_lf = true does
+    #[arg(long, conflicts_with = "no_strict_cr_lf", help_heading = "Settings")]
+    strict_cr_lf: bool,
+
+    /// End a line at every CR or LF, even if the profile says strict_cr_lf = true
+    #[arg(long, help_heading = "Settings")]
+    no_strict_cr_lf: bool,
+
     /// Print nothing on the console (needs log_dir or db_file)
     #[arg(short, long, conflicts_with = "no_quiet", help_heading = "Output")]
     quiet: bool,
@@ -182,6 +191,14 @@ fn resolve(cli: &Cli) -> Resolved {
         profile.bandpass = false;
         overridden.push("bandpass");
     }
+    if cli.strict_cr_lf {
+        profile.strict_cr_lf = true;
+        overridden.push("strict_cr_lf");
+    }
+    if cli.no_strict_cr_lf {
+        profile.strict_cr_lf = false;
+        overridden.push("strict_cr_lf");
+    }
     if cli.quiet {
         profile.quiet = true;
         overridden.push("quiet");
@@ -247,6 +264,9 @@ fn main() -> ExitCode {
     if profile.bandpass {
         say(&format!("Band-pass filter: {}", profile.bandpass_range()));
     }
+    if profile.strict_cr_lf {
+        say("Strict CR/LF: on (a CR or LF without its partner is shown as a space)");
+    }
 
     let rate = FrontEndConfig::default().sample_rate;
     let mut source: Box<dyn AudioSource> = match profile.mode {
@@ -296,7 +316,7 @@ fn main() -> ExitCode {
     let window = profile.signal_quality_window as usize;
     let new_pipeline = |sinks: Vec<Box<dyn LineSink>>| {
         let pipeline =
-            Pipeline::new(&config, profile.loop_gain, SoftLockParams::default(), window, LineAssembler::new(sinks));
+            Pipeline::new(&config, profile.loop_gain, SoftLockParams::default(), window, LineAssembler::new(sinks).with_strict_cr_lf(profile.strict_cr_lf));
         if profile.bandpass {
             // The settings were checked, so the centre frequency is in range.
             pipeline.with_bandpass(profile.centre_freq).unwrap_or_else(|error| settings_error(error))
