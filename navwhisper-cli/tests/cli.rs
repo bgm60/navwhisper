@@ -460,7 +460,12 @@ fn settings_mistakes_exit_with_2_and_say_what_is_wrong() {
         ("weak_signal_lock = false\n", "weak_signal_lock = false is not supported"),
         ("window_type = 'hann'\n", "window_type = 'hann' is not supported"),
         ("oversample = 4\n", "oversample = 4 is not supported"),
-        ("sample_rate = 44100\n", "sample_rate = 44100 is not supported"),
+        ("sample_rate = 4000\n", "sample_rate = 4000 is not supported: rates from 8000 to 384000 Hz are accepted"),
+        ("sample_rate = 44101\n", "sample_rate = 44101: the sample rate 44101 Hz cannot be converted to 48000 Hz"),
+        (
+            "mode = 'live'\nsample_rate = 8000\ncentre_freq = 3200\n",
+            "centre_freq (3200 Hz) puts the top tone at 3285 Hz, but with sample_rate = 8000",
+        ),
     ];
     for (body, want) in cases {
         let config = write_config(&dir, body);
@@ -632,6 +637,22 @@ fn listing_devices_works_with_or_without_a_sound_card() {
         Some(1) => assert!(stderr(&output).contains("error:"), "{}", stderr(&output)),
         other => panic!("unexpected exit status {other:?}: {}", stderr(&output)),
     }
+}
+
+#[test]
+fn a_live_profile_can_ask_for_another_sample_rate_and_a_recording_ignores_it() {
+    let dir = TempDir::new("live-rate");
+    // The rate is accepted: what stops this run is the device, as it would be at 48000 Hz.
+    let config = write_config(&dir, "mode = 'live'\nsample_rate = 44100\ndevice = 99\n");
+    let output = run_cli(&["p", "--config", &config]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(!stderr(&output).contains("sample_rate"), "{}", stderr(&output));
+
+    // A recording has its own rate: the setting neither changes it nor is announced.
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nsample_rate = 22050\n", wav(CLIP)));
+    let output = run_cli(&["p", "--config", &config]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(!stdout(&output).contains("Resampling"), "{}", stdout(&output));
 }
 
 #[test]
@@ -1216,7 +1237,8 @@ fn the_messages_the_troubleshooting_and_audio_topics_quote_are_the_ones_the_prog
     // (the topic's text, what the topic quotes, the source file, the start of
     // the message in that source, before any value is filled in)
     for (topic, quote, source, in_source) in [
-        (&audio_flat, "cannot record at 48000 Hz", main_source, "cannot record at "),
+        (&trouble_flat, "cannot record at 48000 Hz", audio_source, "cannot record at "),
+        (&audio_flat, "can record at", main_source, "can record at: "),
         (&audio_flat, "the audio input failed", audio_source, "the audio input failed"),
         (&audio_flat, "audio buffer overrun: some audio may have been lost", overrun_source, "audio buffer overrun: some audio may have been lost"),
         (&audio_flat, "more in the last 60 s", overrun_source, " more in the last "),

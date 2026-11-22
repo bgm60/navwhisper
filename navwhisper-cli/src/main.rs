@@ -270,9 +270,14 @@ fn main() -> ExitCode {
             // Decoded text may be part-way along a line, so unless quiet, start a fresh one.
             let gap = if quiet { "" } else { "\n" };
             let warn = Box::new(move |line: &str| eprintln!("{gap}{line}"));
-            match LiveSource::open(profile.device.as_ref(), rate, Arc::clone(&stop), warn) {
+            // The settings were checked, so the rate is a whole number in range.
+            let device_rate = profile.sample_rate as u32;
+            match LiveSource::open(profile.device.as_ref(), device_rate, Arc::clone(&stop), warn) {
                 Ok(source) => {
                     say(&format!("Listening on {}... (Ctrl+C to stop)", source.description()));
+                    if device_rate != rate {
+                        say(&format!("Resampling from {device_rate} Hz to {rate} Hz"));
+                    }
                     Box::new(source)
                 }
                 Err(error) => {
@@ -365,7 +370,7 @@ fn write_example_config(path: &str) -> ExitCode {
 /// `--check-config`: shows the settings in use and checks what they need.
 fn check_config(cli: &Cli, resolved: &Resolved) -> ExitCode {
     let profile = &resolved.profile;
-    let devices = (profile.mode == Mode::Live).then(|| audio::list_devices(FrontEndConfig::default().sample_rate));
+    let devices = (profile.mode == Mode::Live).then(|| audio::list_devices(profile.sample_rate as u32));
     let source = cli.profile.as_deref().map(|name| (name, cli.config.as_str()));
     let report = check::report(&check::Inputs {
         profile,
@@ -409,13 +414,15 @@ fn list_devices() -> ExitCode {
                 if device.is_default {
                     notes.push("default".to_string());
                 }
-                if !device.usable {
-                    notes.push(format!("cannot record at {rate} Hz"));
-                }
                 let notes = if notes.is_empty() { String::new() } else { format!("  [{}]", notes.join(", ")) };
                 println!("  {index}: {}{notes}", device.name);
+                if device.rates.is_empty() {
+                    println!("      none of the usual sample rates found");
+                } else {
+                    println!("      can record at: {}", audio::rates_text(&device.rates));
+                }
             }
-            println!("Use the number, or part of the name, as device = ... in a profile.");
+            println!("Use the number, or part of the name, as device = ... in a profile, and set sample_rate to one of its rates.");
             ExitCode::SUCCESS
         }
         Err(error) => {

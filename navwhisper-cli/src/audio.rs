@@ -10,6 +10,7 @@
 
 use crate::config::Device;
 use crate::overrun::{self, OverrunReporter};
+use crate::resample::Resampler;
 use crate::source::AudioSource;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
@@ -129,6 +130,9 @@ pub struct LiveSource {
     description: String,
     /// The rate the device was opened at.
     rate: u32,
+    /// Converts what the device delivers to 48 kHz (it passes it on
+    /// unchanged when the device runs at 48 kHz).
+    resampler: Resampler,
     messages: Receiver<Message>,
     stop: Arc<AtomicBool>,
     warn: Box<dyn Fn(&str)>,
@@ -150,6 +154,7 @@ impl LiveSource {
         LiveSource {
             description: description.to_string(),
             rate: 48_000,
+            resampler: Resampler::new(48_000).expect("48000 Hz needs no conversion"),
             messages,
             stop,
             warn,
@@ -157,6 +162,13 @@ impl LiveSource {
             clock: Box::new(SystemTime::now),
             _stream: None,
         }
+    }
+
+    /// Says that the audio arrives at `rate` Hz and is to be converted to 48 kHz.
+    pub fn with_rate(mut self, rate: u32) -> Result<Self, String> {
+        self.resampler = Resampler::new(rate)?;
+        self.rate = rate;
+        Ok(self)
     }
 
     /// Replaces the clock and the overrun window (for tests).
@@ -174,6 +186,7 @@ impl LiveSource {
         stop: Arc<AtomicBool>,
         warn: Box<dyn Fn(&str)>,
     ) -> Result<Self, String> {
+        let resampler = Resampler::new(rate).map_err(|reason| format!("sample_rate = {rate}: {reason}"))?;
         let devices = InputDevices::find()?;
         let names: Vec<String> = devices.list.iter().map(|d| d.name.clone()).collect();
         let default = devices.list.iter().position(|d| d.is_default);
@@ -185,6 +198,7 @@ impl LiveSource {
         Ok(LiveSource {
             description: format!("audio input {index}: {}", device.name),
             rate,
+            resampler,
             messages: receiver,
             stop,
             warn,
@@ -228,7 +242,12 @@ impl AudioSource for LiveSource {
                     // summary is due here as well as when the wait times out.
                     let due = self.overruns.tick((self.clock)());
                     self.report(due);
-                    return Ok(Some(samples));
+                    // The conversion is done here, not in the sound system's callback.
+                    let converted = self.resampler.process(&samples);
+                    if converted.is_empty() {
+                        continue; // a very short piece: wait for more
+                    }
+                    return Ok(Some(converted));
                 }
                 Ok(Message::Overrun) => {
                     let lines = self.overruns.overrun((self.clock)());
@@ -259,12 +278,44 @@ impl AudioSource for LiveSource {
 // Talking to the sound system (not testable without a sound card)
 // ---------------------------------------------------------------------------
 
+/// The sample rates that are listed for a device: the usual ones. A device
+/// may well accept others, and `sample_rate` can ask for them.
+pub const USUAL_RATES: [u32; 13] =
+    [8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
+
+/// Which of the usual rates fall inside any of the `(lowest, highest)` ranges.
+pub fn usual_rates_in(ranges: &[(u32, u32)]) -> Vec<u32> {
+    USUAL_RATES.into_iter().filter(|rate| ranges.iter().any(|&(low, high)| (low..=high).contains(rate))).collect()
+}
+
+/// A list of rates for a message, such as "44100, 48000, 96000 Hz".
+pub fn rates_text(rates: &[u32]) -> String {
+    let numbers: Vec<String> = rates.iter().map(u32::to_string).collect();
+    format!("{} Hz", numbers.join(", "))
+}
+
+/// The reason an input cannot be used at `rate` Hz, with what would work.
+/// `what` says which input, such as "the audio input 'Mic'".
+pub fn cannot_record_message(what: &str, rate: u32, rates: &[u32]) -> String {
+    if rates.is_empty() {
+        format!("{what} cannot record at {rate} Hz, and none of the usual sample rates were found {AUDIO_HINT}")
+    } else {
+        format!(
+            "{what} cannot record at {rate} Hz; it can record at {}. Set sample_rate to one of these, \
+             or change the rate in the system's sound settings {AUDIO_HINT}",
+            rates_text(rates)
+        )
+    }
+}
+
 /// One input device, as shown by `--list-devices`.
 pub struct InputInfo {
     pub name: String,
     pub is_default: bool,
-    /// Whether it can capture at the decoder's sample rate.
+    /// Whether it can capture at the rate that was asked for.
     pub usable: bool,
+    /// The usual sample rates it can capture at.
+    pub rates: Vec<u32>,
 }
 
 struct FoundDevice {
@@ -305,8 +356,27 @@ pub fn list_devices(rate: u32) -> Result<Vec<InputInfo>, String> {
     Ok(InputDevices::find()?
         .list
         .iter()
-        .map(|d| InputInfo { name: d.name.clone(), is_default: d.is_default, usable: pick_config(&d.device, rate).is_some() })
+        .map(|d| InputInfo {
+            name: d.name.clone(),
+            is_default: d.is_default,
+            usable: pick_config(&d.device, rate).is_some(),
+            rates: usual_rates_in(&supported_ranges(&d.device)),
+        })
         .collect())
+}
+
+/// The `(lowest, highest)` sample rates of every configuration of the device
+/// that has a usable sample format.
+fn supported_ranges(device: &cpal::Device) -> Vec<(u32, u32)> {
+    device
+        .supported_input_configs()
+        .map(|configs| {
+            configs
+                .filter(|range| format_rank(range.sample_format()).is_some())
+                .map(|range| (range.min_sample_rate(), range.max_sample_rate()))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// How good a sample format is for us: lower is better, `None` is unusable.
@@ -352,10 +422,7 @@ fn buffer_request(supported: &cpal::SupportedBufferSize, rate: u32) -> cpal::Buf
 
 fn build_stream(device: &cpal::Device, name: &str, rate: u32, sender: Sender<Message>) -> Result<cpal::Stream, String> {
     let config = pick_config(device, rate).ok_or_else(|| {
-        format!(
-            "the audio input '{name}' cannot record at {rate} Hz \
-             (resampling is not implemented; set the device to {rate} Hz in the Windows sound settings)"
-        )
+        cannot_record_message(&format!("the audio input '{name}'"), rate, &usual_rates_in(&supported_ranges(device)))
     })?;
     let channels = usize::from(config.channels());
     let format = config.sample_format();
@@ -574,6 +641,119 @@ mod tests {
         assert_eq!(live.description(), "test input");
         assert_eq!(live.next_chunk(), Ok(Some(vec![1.0, 2.0])));
         assert_eq!(live.next_chunk(), Ok(Some(vec![3.0])));
+    }
+
+    /// A 1700 Hz tone at `rate`, samples `from` to `from + n`.
+    fn tone(rate: u32, from: usize, n: usize) -> Vec<f32> {
+        (from..from + n)
+            .map(|i| (0.5 * (2.0 * std::f64::consts::PI * 1700.0 * i as f64 / f64::from(rate)).sin()) as f32)
+            .collect()
+    }
+
+    /// Sends `total` samples of the tone in pieces of the given sizes, then an
+    /// error to end with, and collects everything that comes out.
+    fn converted_through_a_live_source(rate: u32, total: usize, sizes: &[usize]) -> Vec<Vec<f32>> {
+        let (tx, rx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (live, _) = source(rx, &stop);
+        let mut live = live.with_rate(rate).unwrap();
+        assert_eq!(live.input_rate(), rate);
+        let (mut at, mut k) = (0, 0);
+        while at < total {
+            let size = sizes[k % sizes.len()].min(total - at);
+            tx.send(Message::Audio(tone(rate, at, size))).unwrap();
+            at += size;
+            k += 1;
+        }
+        tx.send(Message::Failed("the end".into())).unwrap();
+        let mut chunks = Vec::new();
+        loop {
+            match live.next_chunk() {
+                Ok(Some(chunk)) => chunks.push(chunk),
+                Err(error) => {
+                    assert_eq!(error, "the end");
+                    break;
+                }
+                Ok(None) => panic!("the source ended early"),
+            }
+        }
+        chunks
+    }
+
+    #[test]
+    fn audio_at_another_rate_comes_out_at_48000_exactly_as_the_resampler_makes_it() {
+        for (rate, sizes) in [(44_100u32, vec![441usize, 1, 1, 333, 4410]), (96_000, vec![960, 7, 1, 1]), (8_000, vec![80, 1, 3])] {
+            let chunks = converted_through_a_live_source(rate, rate as usize, &sizes);
+            assert!(chunks.iter().all(|c| !c.is_empty()), "{rate} Hz: an empty chunk was handed on");
+            let out: Vec<f32> = chunks.concat();
+            let reference = crate::resample::Resampler::new(rate).unwrap().process(&tone(rate, 0, rate as usize));
+            assert_eq!(out, reference, "{rate} Hz: the chunking must not change the audio");
+            // About a second of audio at 48000 Hz (a few samples are still held back).
+            assert!(out.len() > 47_000 && out.len() <= 48_000, "{rate} Hz: {} samples", out.len());
+            // The tone is still 1700 Hz and in step with the exact sine.
+            let worst = (2_000..out.len())
+                .map(|k| (f64::from(out[k]) - 0.5 * (2.0 * std::f64::consts::PI * 1700.0 * k as f64 / 48_000.0).sin()).abs())
+                .fold(0.0, f64::max);
+            assert!(worst < 2.0e-4, "{rate} Hz: largest error {worst:.2e}");
+        }
+    }
+
+    #[test]
+    fn a_device_at_48000_is_not_converted() {
+        let (tx, rx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (live, _) = source(rx, &stop);
+        let mut live = live.with_rate(48_000).unwrap();
+        tx.send(Message::Audio(vec![0.25, -0.5, 0.75])).unwrap();
+        assert_eq!(live.next_chunk(), Ok(Some(vec![0.25, -0.5, 0.75])));
+        assert_eq!(live.input_rate(), 48_000);
+    }
+
+    #[test]
+    fn a_rate_that_cannot_be_converted_is_refused_when_it_is_set() {
+        let (_tx, rx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (live, _) = source(rx, &stop);
+        let error = live.with_rate(4_000).err().expect("should be refused");
+        assert!(error.contains("4000 Hz") && error.contains("not supported"), "{error}");
+    }
+
+    #[test]
+    fn a_stop_request_still_ends_a_converting_source() {
+        let (tx, rx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (live, _) = source(rx, &stop);
+        let mut live = live.with_rate(44_100).unwrap();
+        tx.send(Message::Audio(tone(44_100, 0, 4_410))).unwrap();
+        assert!(live.next_chunk().unwrap().is_some());
+        stop.store(true, Ordering::SeqCst);
+        assert_eq!(live.next_chunk(), Ok(None));
+    }
+
+    #[test]
+    fn the_usual_rates_a_device_offers_are_found_from_its_ranges() {
+        assert_eq!(usual_rates_in(&[(48_000, 48_000)]), [48_000]);
+        assert_eq!(usual_rates_in(&[(44_100, 44_100), (96_000, 96_000)]), [44_100, 96_000]);
+        assert_eq!(usual_rates_in(&[(8_000, 192_000)]), USUAL_RATES);
+        assert_eq!(usual_rates_in(&[(44_000, 48_100)]), [44_100, 48_000]);
+        assert_eq!(usual_rates_in(&[(1, 7_999), (200_000, 400_000)]), Vec::<u32>::new());
+        assert_eq!(usual_rates_in(&[]), Vec::<u32>::new());
+        // The list is in order, and every rate in it can be converted.
+        assert!(USUAL_RATES.windows(2).all(|w| w[0] < w[1]));
+        assert!(USUAL_RATES.iter().all(|&rate| crate::resample::check_rate(rate).is_ok()));
+    }
+
+    #[test]
+    fn the_refusal_names_the_rates_that_would_work() {
+        assert_eq!(rates_text(&[44_100, 48_000, 96_000]), "44100, 48000, 96000 Hz");
+        let message = cannot_record_message("the audio input 'Mic'", 44_100, &[48_000, 96_000]);
+        assert_eq!(
+            message,
+            "the audio input 'Mic' cannot record at 44100 Hz; it can record at 48000, 96000 Hz. Set sample_rate to \
+             one of these, or change the rate in the system's sound settings (see: navwhisper --guide audio)"
+        );
+        let none = cannot_record_message("the audio input 'Mic'", 44_100, &[]);
+        assert!(none.contains("none of the usual sample rates were found") && none.ends_with(AUDIO_HINT), "{none}");
     }
 
     /// 2026-10-18 17:36:36 UTC, as the tests' clock shows it at `seconds` = 0.

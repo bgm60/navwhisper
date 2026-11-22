@@ -70,6 +70,17 @@ fn ratio(rate: u32) -> (usize, usize) {
     ((u64::from(OUTPUT_RATE) / g) as usize, (u64::from(rate) / g) as usize)
 }
 
+/// The part of the spectrum, as a fraction of the lower of the two rates,
+/// that the conversion leaves untouched (flat to within 0.001 dB). Above
+/// it the filter starts to roll off.
+pub const FLAT_FRACTION: f64 = 0.4;
+
+/// The highest audio frequency, in Hz, that audio coming in at `rate` Hz
+/// keeps unchanged when it is converted to 48 kHz.
+pub fn flat_limit_hz(rate: u32) -> f64 {
+    FLAT_FRACTION * f64::from(rate.min(OUTPUT_RATE))
+}
+
 /// Checks that `rate` can be converted to 48 kHz, giving the reason if not.
 pub fn check_rate(rate: u32) -> Result<(), String> {
     if !(MIN_RATE..=MAX_RATE).contains(&rate) {
@@ -319,6 +330,14 @@ mod tests {
             assert_eq!(ratio(rate), (up, down), "{rate} Hz");
             assert!(check_rate(rate).is_ok(), "{rate} Hz");
         }
+    }
+
+    #[test]
+    fn the_flat_limit_is_four_tenths_of_the_lower_rate() {
+        assert_eq!(flat_limit_hz(8_000), 3_200.0);
+        assert_eq!(flat_limit_hz(44_100), 17_640.0);
+        assert_eq!(flat_limit_hz(48_000), 19_200.0);
+        assert_eq!(flat_limit_hz(96_000), 19_200.0);
     }
 
     #[test]

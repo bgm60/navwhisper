@@ -3,7 +3,7 @@ GETTING STARTED
 NavWhisper decodes NAVTEX messages (SITOR-B, 100 baud FSK) from a WAV
 recording or from live audio. The audio must come from a receiver set so that
 the two NAVTEX tones fall at about 1615 Hz and 1785 Hz (a centre of 1700 Hz),
-and live sound must be 48000 Hz.
+and live sound can be at any usual sample rate (48000 Hz is simplest).
 
 Type the commands below at a command prompt: PowerShell on Windows, or a
 terminal on Linux. If Windows says it cannot find "navwhisper", run it from
@@ -25,10 +25,10 @@ STEP 2. FIND YOUR AUDIO INPUT
 
   navwhisper --list-devices
 
-This lists the sound inputs, each with a number. Note the number (or part of
-the name) of the one your receiver is connected to. A device marked "cannot
-record at 48000 Hz" must be switched to 48000 Hz in the system's sound
-settings before NavWhisper can use it.
+This lists the sound inputs, each with a number and the sample rates it can
+record at. Note the number (or part of the name) of the one your receiver is
+connected to. If it cannot record at 48000 Hz, set sample_rate in your
+settings file to one of the rates it lists.
 
 
 STEP 3. WRITE A SETTINGS FILE

@@ -243,14 +243,19 @@ fn source_check(profile: &Profile, devices: Option<&Result<Vec<InputInfo>, Strin
                     Err(error) => problem(error),
                     Ok(index) => {
                         let chosen = &list[index];
-                        if chosen.usable {
-                            ok(format!("audio input: {index}: {} (can record at {RATE} Hz)", chosen.name))
+                        let rate = profile.sample_rate as u32;
+                        if chosen.usable && rate == RATE {
+                            ok(format!("audio input: {index}: {} (can record at {rate} Hz)", chosen.name))
+                        } else if chosen.usable {
+                            ok(format!(
+                                "audio input: {index}: {} (can record at {rate} Hz; resampling from {rate} Hz to {RATE} Hz)",
+                                chosen.name
+                            ))
                         } else {
-                            problem(format!(
-                                "audio input {index}: {} cannot record at {RATE} Hz; set it to {RATE} Hz \
-                                 in the system's sound settings {}",
-                                chosen.name,
-                                audio::AUDIO_HINT
+                            problem(audio::cannot_record_message(
+                                &format!("audio input {index}: {}", chosen.name),
+                                rate,
+                                &chosen.rates,
                             ))
                         }
                     }
@@ -330,7 +335,7 @@ mod tests {
     }
 
     fn input(name: &str, is_default: bool, usable: bool) -> InputInfo {
-        InputInfo { name: name.to_string(), is_default, usable }
+        InputInfo { name: name.to_string(), is_default, usable, rates: if usable { vec![44_100, 48_000] } else { vec![44_100, 96_000] } }
     }
 
     fn live(device: Option<Device>, list: Result<Vec<InputInfo>, String>) -> Report {
@@ -427,10 +432,32 @@ mod tests {
     }
 
     #[test]
+    fn a_sound_input_at_another_rate_is_checked_at_that_rate_and_the_conversion_is_stated() {
+        let at = |rate: i64, usable: bool| {
+            let profile = Profile { sample_rate: rate, ..Profile::default() };
+            report(&Inputs { devices: Some(Ok(vec![input("Mic", true, usable)])), ..inputs(&profile) })
+        };
+        let ok = at(44_100, true);
+        assert_eq!(ok.problems, 0, "{}", ok.text);
+        assert!(ok.says("audio input: 0: Mic (can record at 44100 Hz; resampling from 44100 Hz to 48000 Hz)"), "{}", ok.text);
+        let plain = at(48_000, true);
+        assert!(plain.says("audio input: 0: Mic (can record at 48000 Hz)") && !plain.says("resampling"), "{}", plain.text);
+        let refused = at(44_100, false);
+        assert_eq!(refused.problems, 1);
+        assert!(refused.says("audio input 0: Mic cannot record at 44100 Hz; it can record at"), "{}", refused.text);
+    }
+
+    #[test]
     fn an_input_that_cannot_be_used_is_a_problem_with_a_reason() {
         let no_rate = live(None, Ok(vec![input("Mic", true, false)]));
         assert_eq!(no_rate.problems, 1);
         assert!(no_rate.says("cannot record at 48000 Hz") && no_rate.says("--guide audio"), "{}", no_rate.text);
+        // It says what would work.
+        assert!(no_rate.says("it can record at 44100, 96000 Hz. Set sample_rate to one of these"), "{}", no_rate.text);
+
+        let none_found = live(None, Ok(vec![InputInfo { name: "Mic".into(), is_default: true, usable: false, rates: Vec::new() }]));
+        assert_eq!(none_found.problems, 1);
+        assert!(none_found.says("none of the usual sample rates were found"), "{}", none_found.text);
 
         let wrong = live(Some(Device::Name("nothing".into())), Ok(vec![input("Mic", true, true)]));
         assert_eq!(wrong.problems, 1);

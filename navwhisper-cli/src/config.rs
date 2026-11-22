@@ -11,10 +11,13 @@
 //!   but they are ignored and each one produces a warning.
 //! * `signal_strength_window` has been renamed `signal_quality_window`. The old
 //!   name still works, with a warning.
-//! * Four settings are refused if they ask for something this program does
+//! * Three settings are refused if they ask for something this program does
 //!   not implement: `weak_signal_lock = false`, a `window_type` other than
-//!   "hamming", an `oversample` other than 8, and a `sample_rate` other than
-//!   48000.
+//!   "hamming", and an `oversample` other than 8.
+//! * `sample_rate` is the rate the sound input is opened at, 8000 to 384000 Hz.
+//!   The decoder itself always works at 48000 Hz, so audio at another rate is
+//!   converted (see `resample`). It does not apply to recordings, which have
+//!   their own rate in their header.
 //!
 //! Error messages for everything the two programs share are word-for-word
 //! the Python messages; `tests/` compares them against `config_cases.txt`,
@@ -28,7 +31,7 @@ use toml::Value;
 /// The mark and space tones are always this far apart (ITU-R M.476).
 pub const TONE_SHIFT: f64 = 170.0;
 
-/// The only sample rate this program implements.
+/// The sample rate the decoder works at, and the default `sample_rate`.
 pub const SUPPORTED_RATE: i64 = 48000;
 
 /// The NAVTEX radio frequencies the program knows, in kHz. The frequency is
@@ -154,13 +157,14 @@ impl Profile {
                         otherwise the decoder would produce no output at all"
                 .to_string());
         }
-        if self.sample_rate != SUPPORTED_RATE {
+        let (lowest, highest) = (crate::resample::MIN_RATE, crate::resample::MAX_RATE);
+        let Some(rate) = u32::try_from(self.sample_rate).ok().filter(|rate| (lowest..=highest).contains(rate)) else {
             return Err(format!(
-                "sample_rate = {} is not supported: only {SUPPORTED_RATE} Hz is implemented \
-                 (resampling is not available)",
+                "sample_rate = {} is not supported: rates from {lowest} to {highest} Hz are accepted",
                 self.sample_rate
             ));
-        }
+        };
+        crate::resample::check_rate(rate).map_err(|reason| format!("sample_rate = {rate}: {reason}"))?;
         if let Some(f) = self.frequency_khz.filter(|f| !f.is_finite() || *f <= 0.0) {
             return Err(format!(
                 "frequency must be a positive number of kHz (for example 518), got {}",
@@ -169,7 +173,7 @@ impl Profile {
         }
         let low = self.centre_freq - TONE_SHIFT / 2.0;
         let high = self.centre_freq + TONE_SHIFT / 2.0;
-        let nyquist = self.sample_rate as f64 / 2.0;
+        let nyquist = SUPPORTED_RATE as f64 / 2.0;
         if low <= 0.0 || high >= nyquist {
             return Err(format!(
                 "centre_freq ({} Hz) puts the tones at {} and {} Hz; both must be between \
@@ -182,6 +186,32 @@ impl Profile {
         }
         if self.bandpass {
             crate::bandpass::check_centre(self.centre_freq).map_err(|reason| format!("bandpass = true: {reason}"))?;
+        }
+        // A sound input below 48 kHz is converted up, and the conversion keeps the
+        // audio unchanged only up to 0.4 times the input's rate.
+        let limit = crate::resample::flat_limit_hz(rate);
+        if self.mode == Mode::Live && f64::from(rate) < SUPPORTED_RATE as f64 {
+            if high >= limit {
+                return Err(format!(
+                    "centre_freq ({} Hz) puts the top tone at {} Hz, but with sample_rate = {rate} the audio is \
+                     kept unchanged only up to {} Hz (0.4 times the sample rate). Lower centre_freq or use a \
+                     higher sample_rate.",
+                    fmt_g(self.centre_freq),
+                    fmt_g(high),
+                    fmt_g(limit)
+                ));
+            }
+            let edge = self.centre_freq + crate::bandpass::BANDWIDTH_HZ / 2.0;
+            if self.bandpass && edge >= limit {
+                return Err(format!(
+                    "bandpass = true with centre_freq ({} Hz) passes audio up to {} Hz, but with sample_rate = {rate} \
+                     the audio is kept unchanged only up to {} Hz (0.4 times the sample rate). Lower centre_freq, \
+                     use a higher sample_rate or turn bandpass off.",
+                    fmt_g(self.centre_freq),
+                    fmt_g(edge),
+                    fmt_g(limit)
+                ));
+            }
         }
         Ok(())
     }
@@ -339,7 +369,7 @@ pub const SETTING_DOCS: &[SettingDoc] = &[
         key: "sample_rate",
         kind: "number",
         default: |p| p.sample_rate.to_string(),
-        meaning: "Only 48000 is supported. Any other value is an error.",
+        meaning: "The rate the sound input is opened at, 8000 to 384000 Hz; the audio is converted to 48000 Hz. Not used for recordings, which have their own rate.",
     },
 ];
 
@@ -929,10 +959,66 @@ mod tests {
             err("[p]\noversample = 4\n"),
             "oversample = 4 is not supported: navwhisper implements only 8"
         );
+    }
+
+    /// The error for a profile in live mode, or `None` if it is accepted.
+    fn live_error(body: &str) -> Option<String> {
+        let text = format!("[p]\nmode = \"live\"\n{body}");
+        load(&text).err()
+    }
+
+    #[test]
+    fn any_usual_sample_rate_is_accepted_and_the_others_are_refused_with_the_reason() {
+        for rate in [8000, 11025, 22050, 44100, 48000, 96000, 192000, 384000] {
+            assert_eq!(live_error(&format!("sample_rate = {rate}\n")), None, "{rate}");
+        }
+        for rate in [0, -48000, 7999, 384001, 5_000_000_000_i64] {
+            assert_eq!(
+                live_error(&format!("sample_rate = {rate}\n")),
+                Some(format!("sample_rate = {rate} is not supported: rates from 8000 to 384000 Hz are accepted")),
+                "{rate}"
+            );
+        }
+        let odd = live_error("sample_rate = 44101\n").unwrap();
+        assert!(odd.starts_with("sample_rate = 44101: ") && odd.contains("not a usual rate"), "{odd}");
+    }
+
+    #[test]
+    fn a_bad_rate_is_refused_in_file_mode_too_but_a_low_one_does_not_limit_the_tones() {
+        let file = |body: &str| load(&format!("[p]\nmode = \"file\"\nwav_file = \"a.wav\"\n{body}"));
+        assert!(file("sample_rate = 100\n").is_err());
+        // In file mode the rate is not used, so it cannot limit centre_freq.
+        assert!(file("sample_rate = 8000\ncentre_freq = 3500\n").is_ok());
+    }
+
+    #[test]
+    fn a_low_sound_rate_limits_the_tones_to_where_the_conversion_is_flat() {
+        // At 8000 Hz the flat part ends at 3200 Hz.
+        assert_eq!(live_error("sample_rate = 8000\ncentre_freq = 3000\n"), None);
         assert_eq!(
-            err("[p]\nsample_rate = 44100\n"),
-            "sample_rate = 44100 is not supported: only 48000 Hz is implemented (resampling is not available)"
+            live_error("sample_rate = 8000\ncentre_freq = 3200\n").unwrap(),
+            "centre_freq (3200 Hz) puts the top tone at 3285 Hz, but with sample_rate = 8000 the audio is kept \
+             unchanged only up to 3200 Hz (0.4 times the sample rate). Lower centre_freq or use a higher sample_rate."
         );
+        // A top tone exactly at the limit is refused too.
+        assert!(live_error("sample_rate = 8000\ncentre_freq = 3115\n").unwrap().contains("puts the top tone at 3200 Hz"));
+        // 48000 and above are never limited this way, but the decoder's own limit stays.
+        assert_eq!(live_error("sample_rate = 96000\ncentre_freq = 20000\n"), None);
+        assert!(live_error("sample_rate = 96000\ncentre_freq = 30000\n").unwrap().contains("half the sample rate (24000 Hz)"));
+        assert_eq!(live_error("sample_rate = 48000\ncentre_freq = 20000\n"), None);
+    }
+
+    #[test]
+    fn the_filter_band_must_also_lie_in_the_flat_part() {
+        assert_eq!(live_error("sample_rate = 8000\ncentre_freq = 2900\nbandpass = true\n"), None);
+        assert_eq!(
+            live_error("sample_rate = 8000\ncentre_freq = 3000\nbandpass = true\n").unwrap(),
+            "bandpass = true with centre_freq (3000 Hz) passes audio up to 3200 Hz, but with sample_rate = 8000 the \
+             audio is kept unchanged only up to 3200 Hz (0.4 times the sample rate). Lower centre_freq, use a \
+             higher sample_rate or turn bandpass off."
+        );
+        // Without the filter the same centre is fine.
+        assert_eq!(live_error("sample_rate = 8000\ncentre_freq = 3000\n"), None);
     }
 
     #[test]

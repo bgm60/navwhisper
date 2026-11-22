@@ -74,7 +74,7 @@ navwhisper [OPTIONS] [PROFILE]
 | `--frequency KHZ` | Label the logs with the radio frequency in kHz (for example `518`). It does not tune anything. See "Frequency label" below. |
 | `--guide [TOPIC]` | Show the built-in guide: with no topic, the list of topics; with one, that topic (try `--guide start`). Needs no settings file. |
 | `--write-example-config [FILE]` | Write the example settings file, `navtex.toml` if no name is given, and exit. An existing file is never replaced (exit status 1). |
-| `--check-config` | Show the settings the profile resolves to, each marked `(default)` or `(command line)` where it did not come from the file, and check that what they need is there: the recording can be read, the sound input exists and can record at 48000 Hz, the log folder and the database are usable, and the database was last used for the same frequency label. Then exit: status 0 if there are no problems (warnings are allowed), 1 if there is a problem. Nothing is opened for audio and nothing is written or changed. Not allowed with `--level`. |
+| `--check-config` | Show the settings the profile resolves to, each marked `(default)` or `(command line)` where it did not come from the file, and check that what they need is there: the recording can be read, the sound input exists and can record at `sample_rate`, the log folder and the database are usable, and the database was last used for the same frequency label. Then exit: status 0 if there are no problems (warnings are allowed), 1 if there is a problem. Nothing is opened for audio and nothing is written or changed. Not allowed with `--level`. |
 | `--list-devices` | List the audio input devices and exit. |
 | `--level` | Show a live input-level meter and the signal quality instead of the text; nothing is logged. Works with live audio or `--wav`. Not allowed with quiet. |
 | `-h`, `--help`, `-V`, `--version` | Help and version. |
@@ -100,7 +100,7 @@ the easiest way to write a Windows path.
 | `log_dir` | text | none | Folder for the text log (created if missing). |
 | `db_file` | text | none | SQLite database for the decoded lines. |
 | `quiet` | true/false | false | As `--quiet`. |
-| `sample_rate` | number | 48000 | Only 48000 is supported. |
+| `sample_rate` | number | 48000 | The rate the sound input is opened at, 8000 to 384000 Hz; the audio is converted to 48000 Hz for decoding. Not used for recordings, which have their own rate. A rate below 48000 Hz limits how high `centre_freq` can be (the top tone must be below 0.4 times the rate). |
 | `frequency` | number | none | The radio frequency in kHz, used only as a label (see "Frequency label"). 424, 486, 490, 518 and 4209.5 are the known NAVTEX frequencies; any other positive number is accepted with a warning. |
 | `centre_freq` | number | 1700.0 | Hz, the midpoint of the mark and space tones. They are always 170 Hz apart, so mark = centre + 85 and space = centre - 85. |
 | `tones_inverted` | true/false | false | True if the mark tone is the lower one. |
@@ -121,7 +121,7 @@ for `signal_quality_window`, with a warning.
 
 These ask for something this program does not do, so they are refused:
 `weak_signal_lock = false`, any `window_type` other than `"hamming"`, any
-`oversample` other than 8, and any `sample_rate` other than 48000.
+`oversample` other than 8.
 `mark_freq` and `space_freq` are no longer used; set `centre_freq` and
 `tones_inverted` instead.
 
@@ -144,14 +144,13 @@ processor core.
 
 A WAV recording at any rate from 8000 to 384000 Hz is converted to 48000 Hz
 as it is read, using the rate in the file's header (a usual rate such as 44100
-or 96000 Hz; an unusual one is refused). A sound input must still give 48000
-Hz: a device at any other rate is an error. WAV files may hold 8, 16, 24 or 32-bit
+or 96000 Hz; an unusual one is refused). A sound input is opened at
+`sample_rate` and converted in the same way. WAV files may hold 8, 16, 24 or 32-bit
 integer or 32-bit float samples; several channels are averaged to one.
 
 Live input uses the system's audio library (WASAPI on Windows, which is the
 one it is used and tested with; ALSA on Linux and CoreAudio on macOS should work
-too), so the device list holds only what the system offers for recording. If a device cannot record at 48000 Hz, `--list-devices`
-says so; set the device's format to 48000 Hz in the system's sound settings.
+too), so the device list holds only what the system offers for recording. `--list-devices` shows the usual sample rates each device can record at. If a device cannot record at `sample_rate`, the error lists the rates that would work: set `sample_rate` to one of them, or change the device's format in the system's sound settings.
 If the device disappears while running, the logs are closed and the program
 exits with status 1.
 

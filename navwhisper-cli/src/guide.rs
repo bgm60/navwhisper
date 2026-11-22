@@ -175,8 +175,8 @@ fn settings() -> String {
          character and parity locks are ignored, with a warning. mark_freq and space_freq are no longer \
          used: set centre_freq and tones_inverted instead. signal_strength_window is now called \
          signal_quality_window, and the old name still works with a warning. Settings that ask for \
-         something NavWhisper does not do are refused: any sample_rate other than 48000, and any \
-         window_type other than \"hamming\".",
+         something NavWhisper does not do are refused: any window_type other than \"hamming\". \
+         sample_rate now sets the rate of the sound input (live mode only).",
         0,
     ));
     out.push('\n');

@@ -1,8 +1,9 @@
 AUDIO
 
 NavWhisper needs the audio from a receiver: the two NAVTEX tones, 170 Hz
-apart, centred on 1700 Hz (the centre_freq setting), at a sample rate of
-48000 Hz. It does not tune or control the receiver in any way.
+apart, centred on 1700 Hz (the centre_freq setting). The decoder works at
+48000 Hz, and audio at another rate is converted to it. It does not tune or
+control the receiver in any way.
 
 
 CHOOSING THE INPUT
@@ -14,21 +15,25 @@ device = 2 (the number) or device = "USB Audio" (part of the name; capital
 letters do not matter). A name that fits more than one input is refused, so
 give more of it. With no device line, the system's default input is used.
 
-In the list, "default" marks the system's default input. "cannot record at
-48000 Hz" means that the input does not offer 48000 Hz as it is set up now.
-NavWhisper does not convert sample rates, so such an input cannot be used
-until it is set to 48000 Hz (see below).
+In the list, "default" marks the system's default input, and "can record at"
+shows the usual sample rates the input offers as it is set up now. The
+sample_rate setting (default 48000) is the rate the input is opened at: set it
+to one of the listed rates, and NavWhisper converts the audio to 48000 Hz
+itself. If the input cannot record at that rate, the error lists the rates
+that would work.
 
 
 ON WINDOWS
 
-The sample rate is set for each device in the system's sound settings: open
-the input device's properties and set its format (under Advanced on older
-versions) to 48000 Hz.
+A device normally offers only the rate it is set to in the system's sound
+settings (the input device's properties, under Advanced on older versions).
+Either set sample_rate to that rate, or change the device's format to the
+rate you want.
 
 If the audio comes from software, such as an SDR program, send it to a
 virtual audio cable and choose the cable's recording device as the input.
-Set both the program's output and the cable to 48000 Hz.
+Set the program's output and the cable to the same rate, and set sample_rate
+to it.
 
 If the meter stays at its lowest level on a sound input that works in other
 programs, check that Windows lets desktop apps use the microphone (Settings,
@@ -40,7 +45,7 @@ ON LINUX AND THE RASPBERRY PI
 The inputs come from the ALSA sound system. A USB sound card appears under
 its card name, so use part of that name as the device. The command
 "arecord -l" also lists the sound cards. A card that offers only 44100 Hz
-cannot be used at present.
+needs sample_rate = 44100.
 
 
 CHECKING THE LEVEL

@@ -37,8 +37,9 @@ setting.
 NO SOUND INPUT, OR THE WRONG ONE
 
 See "navwhisper --guide audio". Run navwhisper --list-devices and check that
-the input is there. If an input says "cannot record at 48000 Hz", set it to
-that rate in the system's sound settings. If device is refused ("no audio
+the input is there. If an input says "cannot record at 48000 Hz", set
+sample_rate to one of the rates it lists (or change its rate in the system's
+sound settings). If device is refused ("no audio
 input device has ... in its name", or "matches more than one audio input
 device"), use the number from the list, or more of the name.
 
