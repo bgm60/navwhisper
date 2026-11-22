@@ -464,7 +464,7 @@ fn open_logs(
         let frequency = profile.frequency_label();
         let band = profile.bandpass.then(|| profile.bandpass_band());
         let converted_from = (input_rate != 48_000).then_some(input_rate);
-        let log = TextLogSink::create(Path::new(dir), source, frequency.as_deref(), band.as_deref(), converted_from)
+        let log = TextLogSink::create(Path::new(dir), source, frequency.as_deref(), band.as_deref(), profile.strict_cr_lf, converted_from)
             .map_err(|e| format!("{dir}: {e}"))?;
         say(&format!("Logging decoded text to: {}", log.path().display()));
         sinks.push(Box::new(log));
@@ -480,6 +480,7 @@ fn open_logs(
             tones_inverted: profile.tones_inverted,
             bandpass: profile.bandpass,
             input_rate_hz: input_rate,
+            strict_cr_lf: profile.strict_cr_lf,
         };
         match runinfo::record_run(db.path(), &run, &|f| format!("{} kHz", config::fmt_g(f))) {
             Ok(warnings) => {

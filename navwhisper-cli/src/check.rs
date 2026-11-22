@@ -538,7 +538,7 @@ mod tests {
     fn database_used_for(db: &std::path::Path, label: Option<f64>) {
         let sink = SqliteLogSink::create(db).unwrap();
         drop(sink);
-        let run = RunInfo { started: SystemTime::now(), frequency_khz: label, centre_freq_hz: 1700.0, tones_inverted: false, bandpass: false, input_rate_hz: 48_000 };
+        let run = RunInfo { started: SystemTime::now(), frequency_khz: label, centre_freq_hz: 1700.0, tones_inverted: false, bandpass: false, input_rate_hz: 48_000, strict_cr_lf: false };
         runinfo::record_run(db, &run, &describe_frequency).unwrap();
     }
 
@@ -628,7 +628,7 @@ mod tests {
         let db = dir.path().join("navtex.db");
         // A running program: its connection stays open, so the -wal and -shm files exist.
         let running = SqliteLogSink::create(&db).unwrap();
-        let run = RunInfo { started: SystemTime::now(), frequency_khz: Some(490.0), centre_freq_hz: 1700.0, tones_inverted: false, bandpass: false, input_rate_hz: 48_000 };
+        let run = RunInfo { started: SystemTime::now(), frequency_khz: Some(490.0), centre_freq_hz: 1700.0, tones_inverted: false, bandpass: false, input_rate_hz: 48_000, strict_cr_lf: false };
         runinfo::record_run(&db, &run, &describe_frequency).unwrap();
         let names = || {
             let mut names: Vec<String> =

@@ -211,13 +211,16 @@ a row to a second table, `run_info`, with the time the run started
 (`started_utc`, UTC), the label (`frequency_khz`, NULL if the run had none), the
 audio `centre_freq_hz`, `tones_inverted` (0 or 1), `bandpass` (0 or 1: whether
 the band-pass filter was on), `input_rate_hz` (the sample rate of the audio as
-it came in) and the `program_version`. The `navtex_log` table
+it came in), `strict_cr_lf` (0 or 1: whether strict CR/LF handling was on) and
+the `program_version`. The `navtex_log` table
 is not changed, and an existing database gains `run_info` on its next run. A
 `run_info` table from before the band-pass filter existed gains the `bandpass`
 column on its next run, and its old rows read 0; one from before the input rate
-was recorded gains `input_rate_hz`, and its old rows read NULL (not known). The
+was recorded gains `input_rate_hz`, and its old rows read NULL (not known); one
+from before `strict_cr_lf` existed gains that column, and its old rows read 0. The
 text log header has a `# Band-pass filter: 1500 to 1900 Hz` line when the
-filter is on, and none when it is off, and a
+filter is on, and none when it is off, a `# Strict CR/LF: on` line when strict
+CR/LF is on, and a
 `# Input sample rate: 44100 Hz (converted to 48000 Hz)` line when the audio was
 not at 48000 Hz. Keep one database per frequency: if a run's label
 differs from the one the database was last used for (or the run has no label

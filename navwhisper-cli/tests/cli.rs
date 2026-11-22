@@ -240,6 +240,13 @@ fn bandpass_rows(db: &Path) -> Vec<i64> {
     statement.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
 }
 
+/// The `strict_cr_lf` value of every `run_info` row of a database, oldest first.
+fn strict_rows(db: &Path) -> Vec<i64> {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    let mut statement = conn.prepare("SELECT strict_cr_lf FROM run_info ORDER BY id").unwrap();
+    statement.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+}
+
 /// The `input_rate_hz` of every run in the database, oldest first.
 fn rate_rows(db: &Path) -> Vec<Option<i64>> {
     let conn = rusqlite::Connection::open(db).unwrap();
@@ -281,6 +288,52 @@ fn a_run_records_whether_the_filter_was_on_in_the_database_and_the_text_log() {
 }
 
 #[test]
+fn a_run_records_whether_strict_cr_lf_was_on_in_the_database_and_the_text_log() {
+    let dir = TempDir::new("strict-record");
+    let db = dir.0.join("r.db");
+    let logs_off = dir.0.join("logs_off");
+    let logs_on = dir.0.join("logs_on");
+    let logs_again = dir.0.join("logs_again");
+    let body = |logs: &Path, extra: &str| {
+        format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\nlog_dir = {}\nquiet = true\nfrequency = 518\n{extra}", wav(CLIP), literal(&db), literal(logs))
+    };
+    let off = write_config(&dir, &body(&logs_off, ""));
+    assert!(run_cli(&["p", "--config", &off]).status.success());
+    let on = write_config(&dir, &body(&logs_on, "strict_cr_lf = true\nbandpass = true\ncentre_freq = 1650\n"));
+    let output = run_cli(&["p", "--config", &on]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let off_again = write_config(&dir, &body(&logs_again, "strict_cr_lf = true\n"));
+    assert!(run_cli(&["p", "--config", &off_again, "--no-strict-cr-lf"]).status.success());
+
+    assert_eq!(strict_rows(&db), [0, 1, 0]);
+    assert_eq!(bandpass_rows(&db), [0, 1, 0], "the two columns are independent");
+    let off_log = only_log(&logs_off);
+    assert!(!off_log.contains("Strict"), "{off_log}");
+    let on_log = only_log(&logs_on);
+    assert!(on_log.contains("# Frequency: 518 kHz\n# Band-pass filter: 1450 to 1850 Hz\n# Strict CR/LF: on\n#\n"), "{on_log}");
+    assert!(only_log(&logs_again).contains("# Frequency: 518 kHz\n#\n"));
+}
+
+#[test]
+fn strict_cr_lf_text_in_the_log_and_the_database_has_the_lone_cr_as_a_space() {
+    let dir = TempDir::new("strict-text");
+    let db = dir.0.join("r.db");
+    let logs = dir.0.join("logs");
+    let config = write_config(
+        &dir,
+        &format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\nlog_dir = {}\nquiet = true\n", wav(CLIP), literal(&db), literal(&logs)),
+    );
+    assert!(run_cli(&["p", "--config", &config, "--strict-cr-lf"]).status.success());
+    // The line that a lone CR used to split is one line in both outputs.
+    let log = only_log(&logs);
+    assert!(log.contains("] U LIT DEPTH REPORTED REPORTED=\r\n"), "{log:?}");
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let text: String =
+        conn.query_row("SELECT text_output FROM navtex_log WHERE text_output LIKE 'U LIT DEPTH%'", [], |r| r.get(0)).unwrap();
+    assert_eq!(text, "U LIT DEPTH REPORTED REPORTED=");
+}
+
+#[test]
 fn a_database_from_the_previous_version_is_upgraded_by_the_next_run_and_not_by_a_check() {
     let dir = TempDir::new("bp-upgrade");
     let db = dir.0.join("old.db");
@@ -304,14 +357,20 @@ fn a_database_from_the_previous_version_is_upgraded_by_the_next_run_and_not_by_a
     assert_eq!(check.status.code(), Some(0), "{}", stdout(&check));
     let conn = rusqlite::Connection::open(&db).unwrap();
     let columns: Vec<String> = conn.prepare("PRAGMA table_info(run_info)").unwrap().query_map([], |r| r.get(1)).unwrap().map(Result::unwrap).collect();
-    assert!(!columns.contains(&"bandpass".to_string()) && !columns.contains(&"input_rate_hz".to_string()), "{columns:?}");
+    assert!(
+        !columns.contains(&"bandpass".to_string())
+            && !columns.contains(&"input_rate_hz".to_string())
+            && !columns.contains(&"strict_cr_lf".to_string()),
+        "{columns:?}"
+    );
     drop(conn);
 
     // A run upgrades it. The old row reads 0 and the new one says on.
-    let run = run_cli(&["p", "--config", &config, "--bandpass"]);
+    let run = run_cli(&["p", "--config", &config, "--bandpass", "--strict-cr-lf"]);
     assert!(run.status.success(), "{}", stderr(&run));
     assert_eq!(stderr(&run), "", "no warning about the upgrade");
     assert_eq!(bandpass_rows(&db), [0, 1]);
+    assert_eq!(strict_rows(&db), [0, 1]);
     // The old run's sample rate is not known; the new one's is.
     assert_eq!(rate_rows(&db), [None, Some(48_000)]);
 }
