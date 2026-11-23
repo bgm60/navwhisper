@@ -180,9 +180,7 @@ impl TextLogSink {
         if let Some(band) = header.bandpass {
             file.write_str(&format!("# Band-pass filter: {band}\n"))?;
         }
-        if header.strict_cr_lf {
-            file.write_str("# Strict CR/LF: on\n")?;
-        }
+        file.write_str(if header.strict_cr_lf { "# Strict CR/LF: on\n" } else { "# Strict CR/LF: off\n" })?;
         if let Some(rate) = header.converted_from {
             file.write_str(&format!("# Input sample rate: {rate} Hz (converted to 48000 Hz)\n"))?;
         }
@@ -336,10 +334,6 @@ mod tests {
         UNIX_EPOCH + Duration::from_micros(testutil::START_MICROS)
     }
 
-    fn escape_file(path: &Path) -> String {
-        testutil::escape(&String::from_utf8(fs::read(path).expect("cannot read log")).unwrap())
-    }
-
     /// The main test: replay the line events Python received for each
     /// recording, with the fixed times, into the Rust log. The two files must
     /// match exactly, header and all.
@@ -367,7 +361,11 @@ mod tests {
             let want = fs::read_to_string(testutil::vector_path(&set, "textlog.escaped.txt")).unwrap();
             // Git may have changed the line endings of the reference file.
             let want = want.replace("\r\n", "\n");
-            assert_eq!(escape_file(sink.path()), want, "{set}");
+            // The Python log has no line about strict CR/LF, which this
+            // program always writes; the rest must match exactly.
+            let written = String::from_utf8(fs::read(sink.path()).expect("cannot read log")).unwrap();
+            assert!(written.contains("# Strict CR/LF: off\n"), "{written}");
+            assert_eq!(testutil::escape(&written.replacen("# Strict CR/LF: off\n", "", 1)), want, "{set}");
             println!("{set}: log identical to Python");
         }
     }
@@ -383,7 +381,7 @@ mod tests {
         assert!(nested.is_dir());
         let text = fs::read_to_string(sink.path()).unwrap();
         assert!(text.starts_with("# NAVTEX decode log\n# Started: "), "{text}");
-        assert!(text.contains("# Source: somewhere\n#\n"), "{text}");
+        assert!(text.contains("# Source: somewhere\n# Strict CR/LF: off\n#\n"), "{text}");
         assert!(text.ends_with("] A") && text.contains(" 07] "), "{text}");
     }
 
@@ -393,26 +391,29 @@ mod tests {
         let mut on = TextLogSink::create(dir.path(), "src", Some("518 kHz"), Some("1500 to 1900 Hz"), false, None).unwrap();
         on.close().unwrap();
         let text = fs::read_to_string(on.path()).unwrap();
-        assert!(text.contains("# Source: src\n# Frequency: 518 kHz\n# Band-pass filter: 1500 to 1900 Hz\n#\n"), "{text}");
-        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 6, "{text}");
+        assert!(
+            text.contains("# Source: src\n# Frequency: 518 kHz\n# Band-pass filter: 1500 to 1900 Hz\n# Strict CR/LF: off\n#\n"),
+            "{text}"
+        );
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 7, "{text}");
 
         // Without a frequency label the filter line follows the source line.
         let dir = TempDir::new();
         let mut only = TextLogSink::create(dir.path(), "src", None, Some("1450 to 1850 Hz"), false, None).unwrap();
         only.close().unwrap();
         let text = fs::read_to_string(only.path()).unwrap();
-        assert!(text.contains("# Source: src\n# Band-pass filter: 1450 to 1850 Hz\n#\n"), "{text}");
+        assert!(text.contains("# Source: src\n# Band-pass filter: 1450 to 1850 Hz\n# Strict CR/LF: off\n#\n"), "{text}");
 
         let dir = TempDir::new();
         let mut off = TextLogSink::create(dir.path(), "src", Some("518 kHz"), None, false, None).unwrap();
         off.close().unwrap();
         let text = fs::read_to_string(off.path()).unwrap();
         assert!(!text.contains("Band-pass"), "{text}");
-        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 5, "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 6, "{text}");
     }
 
     #[test]
-    fn strict_cr_lf_adds_one_header_line_only_when_it_is_on() {
+    fn the_strict_cr_lf_header_line_always_says_whether_it_is_on_or_off() {
         let dir = TempDir::new();
         let mut on = TextLogSink::create(dir.path(), "src", Some("518 kHz"), Some("1500 to 1900 Hz"), true, Some(44_100)).unwrap();
         on.close().unwrap();
@@ -433,8 +434,9 @@ mod tests {
         let mut off = TextLogSink::create(dir.path(), "src", None, None, false, None).unwrap();
         off.close().unwrap();
         let text = fs::read_to_string(off.path()).unwrap();
-        assert!(!text.contains("Strict"), "{text}");
-        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 4, "{text}");
+        assert!(text.contains("# Source: src\n# Strict CR/LF: off\n#\n"), "{text}");
+        assert!(!text.contains("CR/LF: on"), "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 5, "{text}");
     }
 
     #[test]
@@ -443,15 +445,15 @@ mod tests {
         let mut labelled = TextLogSink::create(dir.path(), "src", Some("518 kHz"), None, false, None).unwrap();
         labelled.close().unwrap();
         let text = fs::read_to_string(labelled.path()).unwrap();
-        assert!(text.contains("# Source: src\n# Frequency: 518 kHz\n#\n"), "{text}");
-        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 5, "{text}");
+        assert!(text.contains("# Source: src\n# Frequency: 518 kHz\n# Strict CR/LF: off\n#\n"), "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 6, "{text}");
 
         let dir = TempDir::new();
         let mut plain = TextLogSink::create(dir.path(), "src", None, None, false, None).unwrap();
         plain.close().unwrap();
         let text = fs::read_to_string(plain.path()).unwrap();
         assert!(!text.contains("Frequency"), "{text}");
-        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 4, "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 5, "{text}");
     }
 
     #[test]
@@ -460,7 +462,7 @@ mod tests {
         let mut log = TextLogSink::create(dir.path(), "src", Some("518 kHz"), Some("1500 to 1900 Hz"), false, Some(44_100)).unwrap();
         log.close().unwrap();
         let text = fs::read_to_string(log.path()).unwrap();
-        let want = "# Source: src\n# Frequency: 518 kHz\n# Band-pass filter: 1500 to 1900 Hz\n\
+        let want = "# Source: src\n# Frequency: 518 kHz\n# Band-pass filter: 1500 to 1900 Hz\n# Strict CR/LF: off\n\
                     # Input sample rate: 44100 Hz (converted to 48000 Hz)\n#\n";
         assert!(text.contains(want), "{text}");
 
@@ -468,8 +470,11 @@ mod tests {
         let mut only = TextLogSink::create(dir.path(), "src", None, None, false, Some(96_000)).unwrap();
         only.close().unwrap();
         let text = fs::read_to_string(only.path()).unwrap();
-        assert!(text.contains("# Source: src\n# Input sample rate: 96000 Hz (converted to 48000 Hz)\n#\n"), "{text}");
-        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 5, "{text}");
+        assert!(
+            text.contains("# Source: src\n# Strict CR/LF: off\n# Input sample rate: 96000 Hz (converted to 48000 Hz)\n#\n"),
+            "{text}"
+        );
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 6, "{text}");
     }
 
     #[test]
@@ -567,7 +572,7 @@ mod tests {
         format!("[{} 50] ", at.line_stamp())
     }
 
-    const HEADER: &str = "# NAVTEX decode log\n# Started: 2026-10-18T17:36:36.250000+00:00\n# Source: fake\n#\n";
+    const HEADER: &str = "# NAVTEX decode log\n# Started: 2026-10-18T17:36:36.250000+00:00\n# Source: fake\n# Strict CR/LF: off\n#\n";
 
     #[test]
     fn a_failed_write_reopens_the_file_and_reprefixes_the_line() {

@@ -32,8 +32,8 @@ THE TEXT LOG
 One file for each run, in log_dir, named navtex_YYYYMMDD_HHMMSSZ.txt after
 the UTC start time. A few header lines starting with # say when the run
 began, what was decoded, the frequency label if there is one, the band
-of the band-pass filter if it is on and a line saying strict CR/LF is on if
-it is. Each line of
+of the band-pass filter if it is on and a line saying whether strict CR/LF is
+on or off. Each line of
 text then starts with the UTC time and the quality:
 
   [20261112 14:51:18 26] ~~~~AU~AW~~~U~~ZCZC BD94

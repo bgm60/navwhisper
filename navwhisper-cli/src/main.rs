@@ -85,12 +85,12 @@ struct Cli {
     #[arg(long, help_heading = "Settings")]
     no_bandpass: bool,
 
-    /// Show a CR or LF without its partner as a space instead of ending the
-    /// line, as strict_cr_lf = true does
+    /// Show a CR or LF without its partner as a space, as strict_cr_lf = true
+    /// does (the default)
     #[arg(long, conflicts_with = "no_strict_cr_lf", help_heading = "Settings")]
     strict_cr_lf: bool,
 
-    /// End a line at every CR or LF, even if the profile says strict_cr_lf = true
+    /// End a line at every CR or LF, as strict_cr_lf = false does
     #[arg(long, help_heading = "Settings")]
     no_strict_cr_lf: bool,
 
@@ -264,8 +264,8 @@ fn main() -> ExitCode {
     if profile.bandpass {
         say(&format!("Band-pass filter: {}", profile.bandpass_range()));
     }
-    if profile.strict_cr_lf {
-        say("Strict CR/LF: on (a CR or LF without its partner is shown as a space)");
+    if !profile.strict_cr_lf {
+        say("Strict CR/LF: off (every CR or LF ends a line)");
     }
 
     let rate = FrontEndConfig::default().sample_rate;

@@ -169,8 +169,8 @@ pub fn report(inputs: &Inputs) -> Report {
     if profile.bandpass {
         checks.push(ok(format!("band-pass filter: on, {}", profile.bandpass_range())));
     }
-    if profile.strict_cr_lf {
-        checks.push(ok("strict CR/LF: on (a CR or LF without its partner is shown as a space)"));
+    if !profile.strict_cr_lf {
+        checks.push(ok("strict CR/LF: off (every CR or LF ends a line)"));
     }
     for text in inputs.warnings {
         checks.push(warning(text.clone()));

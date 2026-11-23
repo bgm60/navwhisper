@@ -89,7 +89,7 @@ impl Default for Profile {
             centre_freq: 1700.0,
             tones_inverted: false,
             bandpass: false,
-            strict_cr_lf: false,
+            strict_cr_lf: true,
             loop_gain: 0.05,
             signal_quality_window: 100,
             frequency_khz: None,
@@ -1296,14 +1296,14 @@ mod tests {
     }
 
     #[test]
-    fn strict_cr_lf_is_off_by_default_and_can_be_switched_on() {
-        assert!(!Profile::default().strict_cr_lf);
+    fn strict_cr_lf_is_on_by_default_and_can_be_switched_off() {
+        assert!(Profile::default().strict_cr_lf);
         assert!(valid_keys().contains(&"strict_cr_lf"));
-        let off = load("[p]\n").unwrap();
-        assert!(!off.profile.strict_cr_lf && !off.set_keys.contains(&"strict_cr_lf".to_string()));
-        let on = load("[p]\nstrict_cr_lf = true\n").unwrap();
-        assert!(on.profile.strict_cr_lf && on.set_keys.contains(&"strict_cr_lf".to_string()));
-        assert!(!load("[p]\nstrict_cr_lf = false\n").unwrap().profile.strict_cr_lf);
+        let unset = load("[p]\n").unwrap();
+        assert!(unset.profile.strict_cr_lf && !unset.set_keys.contains(&"strict_cr_lf".to_string()));
+        let off = load("[p]\nstrict_cr_lf = false\n").unwrap();
+        assert!(!off.profile.strict_cr_lf && off.set_keys.contains(&"strict_cr_lf".to_string()));
+        assert!(load("[p]\nstrict_cr_lf = true\n").unwrap().profile.strict_cr_lf);
         assert!(err("[p]\nstrict_cr_lf = 1\n").contains("strict_cr_lf"));
         assert!(err("[p]\nstrict_cr_lf = \"on\"\n").contains("strict_cr_lf"));
         // A misspelling is corrected to the real key.
