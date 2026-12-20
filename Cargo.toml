@@ -1,3 +1,4 @@
 [workspace]
 members = ["navwhisper-core", "navwhisper-cli"]
 resolver = "3"
+version = "1.0.1"
