@@ -94,7 +94,10 @@ mod tests {
 
     /// Runs the whole signal through a fresh decoder in chunks of `chunk_len`.
     fn run(samples: &[f32], chunk_len: usize) -> Vec<LockEvent> {
-        let mut decoder = Decoder::default();
+        // The reference text comes from the Python decoder, which has no
+        // damaged-idle test.
+        let params = SoftLockParams { idle_test: false, ..SoftLockParams::default() };
+        let mut decoder = Decoder::new(&FrontEndConfig::default(), DEFAULT_LOOP_GAIN, params);
         let mut events = Vec::new();
         for chunk in samples.chunks(chunk_len) {
             events.extend(decoder.push(chunk));

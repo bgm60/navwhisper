@@ -138,6 +138,9 @@ fn settings() -> String {
         ("--no-bandpass", "Decode the audio as it is, even if the profile says bandpass = true."),
         ("--strict-cr-lf", "Show a CR or LF without its partner as a space, as strict_cr_lf = true does (the default)."),
         ("--no-strict-cr-lf", "End a line at every CR or LF, as strict_cr_lf = false does."),
+        ("--idle-test", "Print nothing for a damaged idle pair, as idle_test = true does (the default)."),
+        ("--no-idle-test", "Print something for a damaged idle pair (the older rule), as idle_test = false does."),
+        ("--min-quality N[:M]", "Print nothing while the signal quality is poor, as min_quality and min_quality_hold do (default 12:8). 0 prints everything."),
         ("--quiet, -q", "Print nothing on the console, as quiet = true does."),
         ("--no-quiet", "Print messages and text even if the profile says quiet = true."),
     ] {

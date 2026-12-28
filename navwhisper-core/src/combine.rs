@@ -7,14 +7,21 @@
 //!
 //! This is the rule only. Working out which received groups are
 //! partners, and in what order, is the lock's job (a later step).
+//!
+//! Idle signals (the two phasing codes) are sent between messages and,
+//! on many stations, in short bursts inside them. They print nothing, but
+//! noise can turn one into a letter. So before deciding a character, the
+//! combiner asks whether the pair is better explained as an idle pair
+//! than as a repeated character (see `idle_beats_character`).
 
-use crate::charset::{self, Code, Control};
+use crate::charset::{self, Code, Control, PHASING_1, PHASING_2};
 
 /// Combines pairs of received codes into characters and keeps the
 /// LTRS/FIGS shift state between them.
 #[derive(Debug, Clone)]
 pub struct Combiner {
     letters_mode: bool,
+    idle_test: bool,
 }
 
 impl Default for Combiner {
@@ -24,9 +31,17 @@ impl Default for Combiner {
 }
 
 impl Combiner {
-    /// A new combiner starts in letters mode.
+    /// A new combiner starts in letters mode and tests for damaged idle
+    /// pairs.
     pub fn new() -> Self {
-        Combiner { letters_mode: true }
+        Combiner { letters_mode: true, idle_test: true }
+    }
+
+    /// Switches the damaged-idle test on or off. Off gives exactly the
+    /// Python decoder's behaviour, which the reference tests compare with.
+    pub fn with_idle_test(mut self, on: bool) -> Self {
+        self.idle_test = on;
+        self
     }
 
     pub fn letters_mode(&self) -> bool {
@@ -45,6 +60,11 @@ impl Combiner {
         let rx = charset::hard_code(rx_soft);
 
         if charset::is_phasing(dx) && charset::is_phasing(rx) {
+            return None;
+        }
+
+        // An idle pair that noise has damaged prints nothing either.
+        if self.idle_test && idle_beats_character(dx_soft, rx_soft) {
             return None;
         }
 
@@ -97,6 +117,42 @@ impl Combiner {
         // or a phasing signal that got this far) is an error.
         Some(charset::printable(code, self.letters_mode).unwrap_or('~'))
     }
+}
+
+/// Whether the received pair is better explained as an idle pair than as
+/// two copies of one character.
+///
+/// An idle pair has a fixed shape: the first copy is phasing signal 2 and
+/// the second is phasing signal 1. Each hypothesis is scored by how well
+/// the soft values of both copies agree with it (a correlation, which is
+/// the likelihood under equal Gaussian noise on every bit), and the idle
+/// hypothesis wins only if it scores strictly higher than the best
+/// character. With no evidence (all zeros) nothing wins, so the normal
+/// rules apply.
+///
+/// Characters that sit two bits from an idle code (A, W and the figures
+/// beneath them) are not removed by a bit error or two, because their own
+/// score stays higher. A simple "both copies within one bit of idle" test
+/// does remove them.
+fn idle_beats_character(dx_soft: &[f64; 7], rx_soft: &[f64; 7]) -> bool {
+    let agreement = |soft: &[f64; 7], code: Code| -> f64 {
+        soft.iter()
+            .enumerate()
+            .map(|(i, v)| if code & (1 << (6 - i)) != 0 { *v } else { -*v })
+            .sum()
+    };
+
+    let idle = agreement(dx_soft, PHASING_2) + agreement(rx_soft, PHASING_1);
+
+    // The best character: any valid code that is not a phasing signal,
+    // received twice. This includes shifts, space and the unassigned
+    // weight-4 code, which the decoder treats as an error character.
+    let character = (0..128 as Code)
+        .filter(|&c| charset::weight(c) == 4 && !charset::is_phasing(c))
+        .map(|c| agreement(dx_soft, c) + agreement(rx_soft, c))
+        .fold(f64::NEG_INFINITY, f64::max);
+
+    idle > character
 }
 
 /// Repairs a code of weight 3 or 5 by flipping one bit so that it becomes a
@@ -161,6 +217,65 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_idle_pair_prints_nothing() {
+        // Seen on real recordings: idle pairs with one or two bit errors
+        // used to print W, A or ~ in the middle of a word.
+        let mut c = Combiner::new();
+        for (dx, rx) in [
+            (0b1110011, 0b1111000), // first copy: one bit wrong
+            (0b0110011, 0b1111001), // second copy: one bit wrong
+            (0b0110011, 0b1110000), // second copy: two bits wrong
+            (0b0111011, 0b1111000), // first copy: one bit wrong
+        ] {
+            assert_eq!(c.combine(&soft(dx, 2.0), &soft(rx, 2.0)), None, "{dx:07b} {rx:07b}");
+        }
+        assert!(c.letters_mode());
+    }
+
+    #[test]
+    fn the_python_rule_prints_something_for_a_damaged_idle_pair() {
+        // The same pairs through the reference rule, to show what changed:
+        // each one printed a stray character (a letter, or '~').
+        let mut c = Combiner::new().with_idle_test(false);
+        for (dx, rx) in [(0b1110011, 0b1111000), (0b0110011, 0b1111001), (0b0110011, 0b1110000)] {
+            assert!(c.combine(&soft(dx, 2.0), &soft(rx, 2.0)).is_some(), "{dx:07b} {rx:07b}");
+        }
+    }
+
+    #[test]
+    fn a_character_two_bits_from_idle_is_not_taken_for_idle() {
+        // A is two bits from phasing 1. With one weak bit error in each
+        // copy, toward idle, both copies are within one bit of idle, but
+        // the evidence still favours A. (A real recording lost a '-' and a
+        // '2' this way under the simpler rule "both copies within one bit
+        // of idle".)
+        let mut first = soft(A, 2.0);
+        first[3] = 0.4;
+        let mut second = soft(A, 2.0);
+        second[6] = -0.4;
+        let mut c = Combiner::new();
+        assert_eq!(c.combine(&first, &second), Some('A'));
+        // The same pair in figures mode is a hyphen.
+        c.combine(&soft(FIGS, 2.0), &soft(FIGS, 2.0));
+        assert_eq!(c.combine(&first, &second), Some('-'));
+    }
+
+    #[test]
+    fn the_unassigned_code_is_still_an_error_character_not_idle() {
+        // Ostend sends this code between digits (it looks like a degree
+        // sign). It is far from both idle codes and must keep printing '~'.
+        let mut c = Combiner::new();
+        c.combine(&soft(FIGS, 2.0), &soft(FIGS, 2.0));
+        assert_eq!(c.combine(&soft(0b1100110, 2.0), &soft(0b1100110, 2.0)), Some('~'));
+    }
+
+    #[test]
+    fn no_evidence_does_not_count_as_idle() {
+        let mut c = Combiner::new();
+        assert_eq!(c.combine(&[0.0; 7], &[0.0; 7]), Some('~'));
+    }
+
+    #[test]
     fn shifts_change_the_mode_and_print_nothing() {
         let mut c = Combiner::new();
         assert_eq!(c.combine(&soft(FIGS, 2.0), &soft(FIGS, 2.0)), None);
@@ -217,14 +332,14 @@ mod tests {
         let rows = testutil::read_combine_cases(&testutil::combine_cases_path());
         assert!(rows.len() >= 1000, "too few cases: {}", rows.len());
 
-        let mut combiner = Combiner::new();
+        let mut combiner = Combiner::new().with_idle_test(false);
         let mut last_seq = None;
         let mut failures = Vec::new();
         let (mut printed, mut errors, mut disagreements) = (0, 0, 0);
 
         for (n, row) in rows.iter().enumerate() {
             if last_seq != Some(row.seq) {
-                combiner = Combiner::new(); // each sequence starts afresh
+                combiner = Combiner::new().with_idle_test(false); // each sequence starts afresh
                 last_seq = Some(row.seq);
             }
             // The hard decisions in the file must agree with ours.

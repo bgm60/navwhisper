@@ -94,6 +94,18 @@ struct Cli {
     #[arg(long, help_heading = "Settings")]
     no_strict_cr_lf: bool,
 
+    /// Treat a damaged idle pair as idle, as idle_test = true does (the default)
+    #[arg(long, conflicts_with = "no_idle_test", help_heading = "Settings")]
+    idle_test: bool,
+
+    /// Print something for a damaged idle pair (the older rule), as idle_test = false does
+    #[arg(long, help_heading = "Settings")]
+    no_idle_test: bool,
+
+    /// Hide text while the signal quality is poor: N or N:M (default 12:8; 0 = off)
+    #[arg(long, value_name = "N[:M]", help_heading = "Settings")]
+    min_quality: Option<String>,
+
     /// Print nothing on the console (needs log_dir or db_file)
     #[arg(short, long, conflicts_with = "no_quiet", help_heading = "Output")]
     quiet: bool,
@@ -130,6 +142,20 @@ struct Cli {
 fn settings_error(message: impl std::fmt::Display) -> ! {
     eprintln!("error: {message}");
     std::process::exit(2)
+}
+
+/// Reads `--min-quality`: `START` or `START:HOLD`. With only a start level
+/// the hold level is the one already set, or the start level if that is
+/// higher.
+fn parse_min_quality(text: &str, current_hold: i64) -> Result<(i64, i64), String> {
+    let number = |part: &str| part.trim().parse::<i64>().map_err(|_| format!("'{part}' is not a whole number"));
+    match text.split_once(':') {
+        Some((start, hold)) => Ok((number(start)?, number(hold)?)),
+        None => {
+            let start = number(text)?;
+            Ok((start, current_hold.min(start)))
+        }
+    }
 }
 
 /// The settings to use, and where they came from.
@@ -199,6 +225,25 @@ fn resolve(cli: &Cli) -> Resolved {
         profile.strict_cr_lf = false;
         overridden.push("strict_cr_lf");
     }
+    if cli.idle_test {
+        profile.idle_test = true;
+        overridden.push("idle_test");
+    }
+    if cli.no_idle_test {
+        profile.idle_test = false;
+        overridden.push("idle_test");
+    }
+    if let Some(text) = &cli.min_quality {
+        let (start, hold) = parse_min_quality(text, profile.min_quality_hold)
+            .unwrap_or_else(|message| settings_error(format!("--min-quality {text}: {message}")));
+        profile.min_quality = start;
+        profile.min_quality_hold = hold;
+        overridden.push("min_quality");
+        overridden.push("min_quality_hold");
+        if let Err(message) = config::check_quality_gate(&profile) {
+            settings_error(message);
+        }
+    }
     if cli.quiet {
         profile.quiet = true;
         overridden.push("quiet");
@@ -258,6 +303,7 @@ fn main() -> ExitCode {
         eprintln!("warning: Ctrl+C will not stop the program cleanly: {error}");
     }
 
+    say(&format!("NavWhisper {}", env!("CARGO_PKG_VERSION")));
     if let Some(label) = profile.frequency_label() {
         say(&format!("Frequency: {label}"));
     }
@@ -316,7 +362,8 @@ fn main() -> ExitCode {
     let window = profile.signal_quality_window as usize;
     let new_pipeline = |sinks: Vec<Box<dyn LineSink>>| {
         let pipeline =
-            Pipeline::new(&config, profile.loop_gain, SoftLockParams::default(), window, LineAssembler::new(sinks).with_strict_cr_lf(profile.strict_cr_lf));
+            Pipeline::new(&config, profile.loop_gain, SoftLockParams { idle_test: profile.idle_test, ..SoftLockParams::default() }, window, LineAssembler::new(sinks).with_strict_cr_lf(profile.strict_cr_lf))
+                .with_quality_gate(profile.min_quality as u8, profile.min_quality_hold as u8);
         if profile.bandpass {
             // The settings were checked, so the centre frequency is in range.
             pipeline.with_bandpass(profile.centre_freq).unwrap_or_else(|error| settings_error(error))

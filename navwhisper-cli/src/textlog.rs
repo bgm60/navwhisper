@@ -172,6 +172,7 @@ impl TextLogSink {
         warn: Box<dyn FnMut(&str)>,
     ) -> io::Result<Self> {
         file.write_str("# NAVTEX decode log\n")?;
+        file.write_str(&format!("# Program: NavWhisper {}\n", env!("CARGO_PKG_VERSION")))?;
         file.write_str(&format!("# Started: {}\n", UtcTime::from_system_time(start).iso()))?;
         file.write_str(&format!("# Source: {}\n", header.source))?;
         if let Some(frequency) = header.frequency {
@@ -362,9 +363,13 @@ mod tests {
             // Git may have changed the line endings of the reference file.
             let want = want.replace("\r\n", "\n");
             // The Python log has no line about strict CR/LF, which this
-            // program always writes; the rest must match exactly.
+            // program always writes, nor the one naming the program version; the
+            // rest must match exactly.
             let written = String::from_utf8(fs::read(sink.path()).expect("cannot read log")).unwrap();
             assert!(written.contains("# Strict CR/LF: off\n"), "{written}");
+            let program = format!("# Program: NavWhisper {}\n", env!("CARGO_PKG_VERSION"));
+            assert!(written.contains(&program), "{written}");
+            let written = written.replacen(&program, "", 1);
             assert_eq!(testutil::escape(&written.replacen("# Strict CR/LF: off\n", "", 1)), want, "{set}");
             println!("{set}: log identical to Python");
         }
@@ -380,7 +385,7 @@ mod tests {
         sink.close().unwrap();
         assert!(nested.is_dir());
         let text = fs::read_to_string(sink.path()).unwrap();
-        assert!(text.starts_with("# NAVTEX decode log\n# Started: "), "{text}");
+        assert!(text.starts_with(&format!("# NAVTEX decode log\n# Program: NavWhisper {}\n# Started: ", env!("CARGO_PKG_VERSION"))), "{text}");
         assert!(text.contains("# Source: somewhere\n# Strict CR/LF: off\n#\n"), "{text}");
         assert!(text.ends_with("] A") && text.contains(" 07] "), "{text}");
     }
@@ -395,7 +400,7 @@ mod tests {
             text.contains("# Source: src\n# Frequency: 518 kHz\n# Band-pass filter: 1500 to 1900 Hz\n# Strict CR/LF: off\n#\n"),
             "{text}"
         );
-        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 7, "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 8, "{text}");
 
         // Without a frequency label the filter line follows the source line.
         let dir = TempDir::new();
@@ -409,7 +414,7 @@ mod tests {
         off.close().unwrap();
         let text = fs::read_to_string(off.path()).unwrap();
         assert!(!text.contains("Band-pass"), "{text}");
-        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 6, "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 7, "{text}");
     }
 
     #[test]
@@ -428,7 +433,7 @@ mod tests {
         only.close().unwrap();
         let text = fs::read_to_string(only.path()).unwrap();
         assert!(text.contains("# Source: src\n# Strict CR/LF: on\n#\n"), "{text}");
-        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 5, "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 6, "{text}");
 
         let dir = TempDir::new();
         let mut off = TextLogSink::create(dir.path(), "src", None, None, false, None).unwrap();
@@ -436,7 +441,7 @@ mod tests {
         let text = fs::read_to_string(off.path()).unwrap();
         assert!(text.contains("# Source: src\n# Strict CR/LF: off\n#\n"), "{text}");
         assert!(!text.contains("CR/LF: on"), "{text}");
-        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 5, "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 6, "{text}");
     }
 
     #[test]
@@ -446,14 +451,14 @@ mod tests {
         labelled.close().unwrap();
         let text = fs::read_to_string(labelled.path()).unwrap();
         assert!(text.contains("# Source: src\n# Frequency: 518 kHz\n# Strict CR/LF: off\n#\n"), "{text}");
-        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 6, "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 7, "{text}");
 
         let dir = TempDir::new();
         let mut plain = TextLogSink::create(dir.path(), "src", None, None, false, None).unwrap();
         plain.close().unwrap();
         let text = fs::read_to_string(plain.path()).unwrap();
         assert!(!text.contains("Frequency"), "{text}");
-        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 5, "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 6, "{text}");
     }
 
     #[test]
@@ -474,7 +479,7 @@ mod tests {
             text.contains("# Source: src\n# Strict CR/LF: off\n# Input sample rate: 96000 Hz (converted to 48000 Hz)\n#\n"),
             "{text}"
         );
-        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 6, "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with('#')).count(), 7, "{text}");
     }
 
     #[test]
@@ -572,7 +577,9 @@ mod tests {
         format!("[{} 50] ", at.line_stamp())
     }
 
-    const HEADER: &str = "# NAVTEX decode log\n# Started: 2026-10-18T17:36:36.250000+00:00\n# Source: fake\n# Strict CR/LF: off\n#\n";
+    fn header_text() -> String {
+        format!("# NAVTEX decode log\n# Program: NavWhisper {}\n# Started: 2026-10-18T17:36:36.250000+00:00\n# Source: fake\n# Strict CR/LF: off\n#\n", env!("CARGO_PKG_VERSION"))
+    }
 
     #[test]
     fn a_failed_write_reopens_the_file_and_reprefixes_the_line() {
@@ -584,7 +591,7 @@ mod tests {
         h.sink.write('C').unwrap(); // continues the line with a fresh prefix
         h.sink.write('\r').unwrap();
 
-        let want = format!("{HEADER}{}A{}C\r", prefix(0), prefix(101));
+        let want = format!("{}", header_text()) + &format!("{}A{}C\r", prefix(0), prefix(101));
         assert_eq!(*h.fake.contents.borrow(), want);
         let warnings = h.warnings.borrow();
         assert_eq!(warnings.len(), 2, "{warnings:?}");
@@ -600,7 +607,7 @@ mod tests {
         h.sink.write('A').unwrap(); // fails and reopens
         h.sink.write('\r').unwrap();
         h.sink.write('\n').unwrap();
-        assert_eq!(*h.fake.contents.borrow(), format!("{HEADER}{}\r\n", prefix(0)));
+        assert_eq!(*h.fake.contents.borrow(), format!("{}", header_text()) + &format!("{}\r\n", prefix(0)));
     }
 
     #[test]
@@ -612,7 +619,7 @@ mod tests {
         h.sink.line_end().unwrap();
         h.sink.line_start(start_time() + Duration::from_secs(9), 50).unwrap();
         h.sink.write('B').unwrap();
-        assert_eq!(*h.fake.contents.borrow(), format!("{HEADER}{}{}B", prefix(0), prefix(9)));
+        assert_eq!(*h.fake.contents.borrow(), format!("{}", header_text()) + &format!("{}{}B", prefix(0), prefix(9)));
     }
 
     #[test]
@@ -622,7 +629,7 @@ mod tests {
         h.sink.line_start(start_time(), 50).unwrap();
         assert_eq!(h.fake.reopens.get(), 1);
         h.sink.write('A').unwrap();
-        assert_eq!(*h.fake.contents.borrow(), format!("{HEADER}{}A", prefix(101)));
+        assert_eq!(*h.fake.contents.borrow(), format!("{}", header_text()) + &format!("{}A", prefix(101)));
     }
 
     #[test]

@@ -5,7 +5,29 @@ use std::process::{Command, Output};
 
 const CLIP: &str = "scen_two_messages";
 
+/// The first line of a run's console output: the program and its version.
+fn banner() -> String {
+    format!("NavWhisper {}\n", env!("CARGO_PKG_VERSION"))
+}
+
+/// Runs the program. Most tests compare the decoded text with the Python
+/// decoder's, so a decode of a recording is run with the quality gate off
+/// (the gate has tests of its own) unless the test sets it.
 fn run_cli(args: &[&str]) -> Output {
+    run_cli_as_given(&gate_off(args))
+}
+
+/// The arguments with the quality gate turned off, unless they set it.
+fn gate_off<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    let mut args = args.to_vec();
+    if args.contains(&"--wav") && args.len() > 1 && !args.contains(&"--min-quality") && !args.contains(&"--guide") {
+        args.extend(["--min-quality", "0"]);
+    }
+    args
+}
+
+/// Runs the program with exactly these arguments.
+fn run_cli_as_given(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_navwhisper")).args(args).output().expect("cannot run navwhisper")
 }
 
@@ -49,8 +71,11 @@ fn strict_text(text: &str) -> String {
     out
 }
 
+/// What the program printed, without the version line it starts with
+/// (`the_version_is_the_first_line_printed` checks that line).
 fn stdout(output: &Output) -> String {
-    String::from_utf8(output.stdout.clone()).expect("the output is not UTF-8")
+    let text = String::from_utf8(output.stdout.clone()).expect("the output is not UTF-8");
+    text.strip_prefix(banner().as_str()).map(str::to_string).unwrap_or(text)
 }
 
 fn stderr(output: &Output) -> String {
@@ -81,13 +106,13 @@ fn decoding_a_recording_prints_what_the_python_program_prints() {
         let path = path.to_str().unwrap();
         // As it is by default, strict CR/LF handling is on: the Python text
         // with each lone CR or LF made a space.
-        let output = run_cli(&["--wav", path]);
+        let output = run_cli(&["--wav", path, "--no-idle-test"]);
         assert!(output.status.success(), "{set}: {}", stderr(&output));
         assert_eq!(stderr(&output), "", "{set}: nothing should go to stderr");
         let want = format!("Decoding file: {path}\n{}", strict_text(&python_text(set)));
         assert_eq!(stdout(&output), want, "{set}");
         // With it off, it is exactly what the Python program printed.
-        let output = run_cli(&["--wav", path, "--no-strict-cr-lf"]);
+        let output = run_cli(&["--wav", path, "--no-idle-test", "--no-strict-cr-lf"]);
         assert!(output.status.success(), "{set}: {}", stderr(&output));
         assert_eq!(stderr(&output), "", "{set}: nothing should go to stderr");
         let want = format!("{OFF_LINE}Decoding file: {path}\n{}", python_text(set));
@@ -111,7 +136,7 @@ fn wav(set: &str) -> String {
 /// that the backslashes of Windows paths are left alone.)
 fn write_config(dir: &TempDir, body: &str) -> String {
     let path = dir.0.join("navtex.toml");
-    std::fs::write(&path, format!("[p]\n{body}")).unwrap();
+    std::fs::write(&path, format!("[p]\n{body}min_quality = 0\n")).unwrap();
     path.to_str().unwrap().to_string()
 }
 
@@ -153,7 +178,7 @@ fn a_profile_can_decode_a_file_and_write_both_logs() {
     let db = dir.0.join("log.db");
     let config = write_config(
         &dir,
-        &format!("mode = 'file'\nwav_file = '{}'\nlog_dir = {}\ndb_file = {}\nstrict_cr_lf = false\n", wav(CLIP), literal(&logs), literal(&db)),
+        &format!("mode = 'file'\nwav_file = '{}'\nlog_dir = {}\ndb_file = {}\nstrict_cr_lf = false\nidle_test = false\n", wav(CLIP), literal(&logs), literal(&db)),
     );
     let output = run_cli(&["p", "--config", &config]);
     assert!(output.status.success(), "{}", stderr(&output));
@@ -175,7 +200,7 @@ fn a_profile_can_decode_a_file_and_write_both_logs() {
     let mut names: Vec<_> = std::fs::read_dir(&logs).unwrap().map(|e| e.unwrap().path()).collect();
     assert_eq!(names.len(), 1);
     let log = std::fs::read_to_string(names.remove(0)).unwrap();
-    let body = log.splitn(6, '\n').nth(5).expect("the 5-line header");
+    let body = log.splitn(7, '\n').nth(6).expect("the 6-line header");
     let (text, qualities) = strip_prefixes(body);
     assert_eq!(text, python_text(CLIP));
 
@@ -226,7 +251,7 @@ fn strip_prefixes(body: &str) -> (String, Vec<i64>) {
 fn quiet_prints_nothing_and_no_quiet_overrides_the_profile() {
     let dir = TempDir::new("quiet");
     let db = dir.0.join("q.db");
-    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\nquiet = true\n", wav(CLIP), literal(&db)));
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\nquiet = true\nidle_test = false\n", wav(CLIP), literal(&db)));
     let output = run_cli(&["p", "--config", &config]);
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!((stdout(&output).as_str(), stderr(&output).as_str()), ("", ""));
@@ -626,7 +651,7 @@ fn the_level_meter_works_with_the_filter_on() {
 #[test]
 fn the_wav_option_replaces_the_profiles_file() {
     let dir = TempDir::new("wavopt");
-    let config = write_config(&dir, "mode = 'file'\nwav_file = 'nonexistent.wav'\n");
+    let config = write_config(&dir, "mode = 'file'\nwav_file = 'nonexistent.wav'\nidle_test = false\n");
     let output = run_cli(&["p", "--config", &config, "--wav", &wav(CLIP)]);
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(stdout(&output), format!("Decoding file: {}\n{}", wav(CLIP), strict_text(&python_text(CLIP))));
@@ -690,7 +715,7 @@ fn old_settings_give_warnings_but_the_decoding_goes_ahead() {
     let dir = TempDir::new("warn");
     let config = write_config(
         &dir,
-        &format!("mode = 'file'\nwav_file = '{}'\nsync_window = 250\nsignal_strength_window = 100\n", wav(CLIP)),
+        &format!("mode = 'file'\nwav_file = '{}'\nsync_window = 250\nsignal_strength_window = 100\nidle_test = false\n", wav(CLIP)),
     );
     let output = run_cli(&["p", "--config", &config]);
     assert!(output.status.success(), "{}", stderr(&output));
@@ -1865,4 +1890,66 @@ fn a_recording_given_with_the_getting_started_commands_works() {
     assert!(run_in(&dir.0, &["--wav", "recording.wav"]).status.success());
     assert!(run_in(&dir.0, &["--guide"]).status.success());
     assert!(run_in(&dir.0, &["--write-example-config"]).status.success());
+}
+
+#[test]
+fn the_idle_test_is_on_by_default_and_the_option_and_setting_switch_it_off() {
+    let default = stdout(&run_cli(&["--wav", &wav(CLIP)]));
+    let on = stdout(&run_cli(&["--wav", &wav(CLIP), "--idle-test"]));
+    let off = stdout(&run_cli(&["--wav", &wav(CLIP), "--no-idle-test"]));
+    assert_eq!(default, on);
+    assert_ne!(default, off, "the idle test should change this noisy clip");
+    assert!(off.len() > default.len(), "the idle test only removes characters");
+    let dir = TempDir::new("idle");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\nidle_test = false\n", wav(CLIP)));
+    assert_eq!(stdout(&run_cli(&["p", "--config", &config])), off);
+    assert!(!run_cli(&["--wav", &wav(CLIP), "--idle-test", "--no-idle-test"]).status.success());
+}
+
+#[test]
+fn the_version_is_the_first_line_printed_and_matches_dash_dash_version() {
+    let output = run_cli(&["--wav", &wav(CLIP), "--min-quality", "0"]);
+    let raw = String::from_utf8(output.stdout).unwrap();
+    assert!(raw.starts_with(&format!("NavWhisper {}\nDecoding file: ", env!("CARGO_PKG_VERSION"))), "{raw}");
+    let version = run_cli(&["--version"]);
+    assert_eq!(stdout(&version).trim(), format!("navwhisper {}", env!("CARGO_PKG_VERSION")));
+    // A quiet run prints nothing, the version line included.
+    let dir = TempDir::new("verquiet");
+    let db = dir.0.join("v.db");
+    let config = write_config(&dir, &format!("mode = 'file'\nwav_file = '{}'\ndb_file = {}\nquiet = true\n", wav(CLIP), literal(&db)));
+    let quiet = run_cli(&["p", "--config", &config]);
+    assert!(quiet.status.success(), "{}", stderr(&quiet));
+    assert_eq!(String::from_utf8(quiet.stdout).unwrap(), "");
+}
+
+#[test]
+fn the_quality_gate_removes_text_by_default_and_min_quality_zero_turns_it_off() {
+    let gated = stdout(&run_cli(&["--wav", &wav(CLIP), "--no-idle-test", "--min-quality", "12:8"]));
+    let default = stdout(&run_cli_as_given(&["--wav", &wav("scen_weak"), "--no-idle-test"]));
+    let ungated = stdout(&run_cli(&["--wav", &wav("scen_weak"), "--no-idle-test", "--min-quality", "0"]));
+    assert!(gated.len() < stdout(&run_cli(&["--wav", &wav(CLIP), "--no-idle-test"])).len(), "12:8 should cut this noisy clip");
+    assert!(default.len() < ungated.len(), "the default gate should cut a weak recording");
+    // The same numbers from a profile give the same text as the option.
+    let dir = TempDir::new("gate");
+    std::fs::write(
+        dir.0.join("g.toml"),
+        format!("[p]\nmode = 'file'\nwav_file = '{}'\nidle_test = false\nmin_quality = 12\nmin_quality_hold = 8\n", wav("scen_weak")),
+    )
+    .unwrap();
+    let from_profile = stdout(&run_cli_as_given(&["p", "--config", dir.0.join("g.toml").to_str().unwrap()]));
+    assert_eq!(from_profile.replace(&format!("Decoding file: {}\n", wav("scen_weak")), ""), default.replace(&format!("Decoding file: {}\n", wav("scen_weak")), ""));
+}
+
+#[test]
+fn bad_quality_gate_numbers_are_settings_errors() {
+    for (arg, want) in [
+        ("100", "must be between 0 and 99"),
+        ("12:13", "cannot be above"),
+        ("x", "not a whole number"),
+        ("12:-1", "must be between 0 and 99"),
+    ] {
+        let output = run_cli(&["--wav", &wav(CLIP), "--min-quality", arg]);
+        assert_eq!(output.status.code(), Some(2), "{arg}");
+        assert!(stderr(&output).contains(want), "{arg}: {}", stderr(&output));
+    }
 }

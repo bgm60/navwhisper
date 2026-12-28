@@ -180,6 +180,7 @@ impl SoftLock {
     /// A new lock, searching.
     pub fn new(params: SoftLockParams) -> Self {
         let window = params.window;
+        let idle_test = params.idle_test;
         SoftLock {
             params,
             history: Vec::new(),
@@ -210,7 +211,7 @@ impl SoftLock {
             first_group: 0,
             groups_done: 0,
             recent: VecDeque::with_capacity(6),
-            combiner: Combiner::new(),
+            combiner: Combiner::new().with_idle_test(idle_test),
             pending: VecDeque::new(),
             emitted: 0,
         }
@@ -344,7 +345,7 @@ impl SoftLock {
         self.dwell = 0;
         self.reset_run();
         self.reset_ghost();
-        self.combiner = Combiner::new();
+        self.combiner = Combiner::new().with_idle_test(self.params.idle_test);
 
         // The first group to read: the first one that starts at this bit
         // phase on or after the replay point. These are signed numbers
@@ -567,7 +568,7 @@ impl SoftLock {
         self.neighbours = slip_neighbours(c);
         if !near {
             // An unrelated alignment: the letters/figures state cannot be trusted.
-            self.combiner = Combiner::new();
+            self.combiner = Combiner::new().with_idle_test(self.params.idle_test);
         }
         let phase = (c / 2) as i64;
         let mut first_group = ceil_div(cut - phase, 7).max(0);
@@ -603,6 +604,7 @@ mod tests {
             follow: false,
             max_letter_run: 0,
             ghost_hold: 0,
+            idle_test: false,
             ..SoftLockParams::default()
         }
     }
@@ -756,7 +758,7 @@ mod tests {
         let variants: [(&str, SoftLockParams); 3] = [
             ("core", core_params()),
             ("follow", follow_params()),
-            ("full", SoftLockParams::default()),
+            ("full", SoftLockParams { idle_test: false, ..SoftLockParams::default() }),
         ];
         let mut total_chars = 0;
         let mut total_releases = 0;

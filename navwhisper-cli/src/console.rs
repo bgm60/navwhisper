@@ -87,7 +87,7 @@ mod tests {
         for set in ["real_clip1", "scen_two_messages"] {
             let samples = testutil::read_wav(&testutil::vector_path(set, "input.wav"));
             let buf = SharedBuf::new();
-            let mut pipeline = Pipeline::with_defaults(LineAssembler::new(vec![Box::new(
+            let mut pipeline = Pipeline::with_python_rules(LineAssembler::new(vec![Box::new(
                 ConsoleSink::new(buf.clone()),
             )]));
             for chunk in samples.chunks(4096) {

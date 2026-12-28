@@ -71,6 +71,9 @@ navwhisper [OPTIONS] [PROFILE]
 | `--no-bandpass` | Decode the audio as it is, even if the profile says `bandpass = true`. |
 | `--strict-cr-lf` | Show a CR or LF without its partner as a space, as `strict_cr_lf = true` does (the default). |
 | `--no-strict-cr-lf` | End a line at every CR or LF, as `strict_cr_lf = false` does. |
+| `--idle-test` | Print nothing for a damaged idle pair, as `idle_test = true` does (the default). |
+| `--no-idle-test` | Print something for a damaged idle pair (the older rule), as `idle_test = false` does. |
+| `--min-quality N[:M]` | Print nothing while the signal quality is poor: start at N, stop below M (default 12:8). 0 prints everything. As `min_quality` and `min_quality_hold`. |
 | `-q`, `--quiet` | No status messages and no decoded text on the console. Needs `log_dir` or `db_file`. Errors and warnings are still shown. |
 | `--no-quiet` | Show messages and text even if the profile says `quiet = true`. |
 | `--frequency KHZ` | Label the logs with the radio frequency in kHz (for example `518`). It does not tune anything. See "Frequency label" below. |
@@ -108,6 +111,9 @@ the easiest way to write a Windows path.
 | `tones_inverted` | true/false | false | True if the mark tone is the lower one. |
 | `bandpass` | true/false | false | Filter the audio to a band 400 Hz wide, centred on `centre_freq`, before decoding (see "Band-pass filter"). As `--bandpass`. |
 | `strict_cr_lf` | true/false | true | A CR or LF ends a line only when the other one comes straight after it (either order); on its own it is shown as a space. Stops weak decodes breaking into many short lines. As `--strict-cr-lf`. |
+| `idle_test` | true/false | true | Print nothing for a pair of characters that the soft values explain better as idle (phasing) than as any real character. Removes most stray W, A and ~ on weak signals. As `--idle-test`. |
+| `min_quality` | number | 12 | Print nothing until the signal quality reading (0 to 99) reaches this number. Below about 10 almost nothing decodes into readable text. 0 prints everything. As `--min-quality`. |
+| `min_quality_hold` | number | 8 | Once printing, carry on until the quality falls below this number (0 to `min_quality`), so a reading that wobbles does not chop the text up. |
 | `loop_gain` | number | 0.05 | Gain of the bit-clock loop. |
 | `signal_quality_window` | number | 100 | How many bit decisions are averaged for the 00-99 quality reading. |
 

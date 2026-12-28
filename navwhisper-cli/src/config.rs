@@ -69,6 +69,14 @@ pub struct Profile {
     pub bandpass: bool,
     /// A run of CR and LF characters is a line ending only if it holds both.
     pub strict_cr_lf: bool,
+    /// Print nothing for a pair of characters that looks more like idle than
+    /// like any repeated character.
+    pub idle_test: bool,
+    /// Print nothing until the signal quality reaches this reading (0 to 99).
+    /// 0 turns the gate off.
+    pub min_quality: i64,
+    /// Once printing, stop when the signal quality falls below this reading.
+    pub min_quality_hold: i64,
     pub loop_gain: f64,
     pub signal_quality_window: i64,
     /// The radio frequency in kHz that the logs are labelled with. It does
@@ -90,6 +98,9 @@ impl Default for Profile {
             tones_inverted: false,
             bandpass: false,
             strict_cr_lf: true,
+            idle_test: true,
+            min_quality: 12,
+            min_quality_hold: 8,
             loop_gain: 0.05,
             signal_quality_window: 100,
             frequency_khz: None,
@@ -266,6 +277,9 @@ const USED: &[(&str, Kind)] = &[
     ("tones_inverted", Kind::Bool),
     ("bandpass", Kind::Bool),
     ("strict_cr_lf", Kind::Bool),
+    ("idle_test", Kind::Bool),
+    ("min_quality", Kind::Int),
+    ("min_quality_hold", Kind::Int),
     ("loop_gain", Kind::Float),
     ("signal_quality_window", Kind::Int),
     ("frequency", Kind::Float),
@@ -366,6 +380,31 @@ pub const SETTING_DOCS: &[SettingDoc] = &[
                   character in a weak signal, so with this on it is shown as a space and the line carries on. \
                   This stops weak decodes breaking into many short lines. A lone CR or LF is held back until the \
                   next character, a fraction of a second.",
+    },
+    SettingDoc {
+        key: "idle_test",
+        kind: "true or false",
+        default: |p| p.idle_test.to_string(),
+        meaning: "Print nothing for a pair of received characters that the soft values explain better as an idle \
+                  (phasing) signal than as any real character. Stations send idle signals between and inside \
+                  messages, and on a weak signal noise turns them into stray W, A and ~ characters; this removes \
+                  most of them. Set it to false for the older rule, which prints something for a damaged idle pair.",
+    },
+    SettingDoc {
+        key: "min_quality",
+        kind: "number",
+        default: |p| p.min_quality.to_string(),
+        meaning: "Print nothing until the signal quality reading (0 to 99) reaches this number. Below about 10 \
+                  almost nothing decodes into readable text, only stray characters, so this keeps the junk out of \
+                  the console and the logs. 0 prints everything.",
+    },
+    SettingDoc {
+        key: "min_quality_hold",
+        kind: "number",
+        default: |p| p.min_quality_hold.to_string(),
+        meaning: "Once text is being printed, carry on until the signal quality falls below this number (0 to \
+                  min_quality). Keeping it below min_quality stops a reading that wobbles around one value from \
+                  chopping the text into pieces.",
     },
     SettingDoc {
         key: "loop_gain",
@@ -506,6 +545,9 @@ pub fn parse_profile(text: &str, config_path: &str, profile_name: &str) -> Resul
             ("tones_inverted", Checked::Bool(b)) => profile.tones_inverted = b,
             ("bandpass", Checked::Bool(b)) => profile.bandpass = b,
             ("strict_cr_lf", Checked::Bool(b)) => profile.strict_cr_lf = b,
+            ("idle_test", Checked::Bool(b)) => profile.idle_test = b,
+            ("min_quality", Checked::Int(i)) => profile.min_quality = i,
+            ("min_quality_hold", Checked::Int(i)) => profile.min_quality_hold = i,
             ("loop_gain", Checked::Float(f)) => profile.loop_gain = f,
             ("frequency", Checked::Float(f)) => profile.frequency_khz = Some(f),
             ("signal_quality_window", Checked::Int(i)) => {
@@ -558,7 +600,25 @@ pub fn parse_profile(text: &str, config_path: &str, profile_name: &str) -> Resul
         let key = if old_window_key { OLD_WINDOW_KEY } else { "signal_quality_window" };
         return Err(format!("{key} must be at least 1, got {}", profile.signal_quality_window));
     }
+    check_quality_gate(&profile)?;
     Ok(Loaded { profile, warnings, set_keys })
+}
+
+/// The quality gate's two numbers must be readings (0 to 99), and the hold
+/// level cannot be above the start level.
+pub fn check_quality_gate(profile: &Profile) -> Result<(), String> {
+    for (key, value) in [("min_quality", profile.min_quality), ("min_quality_hold", profile.min_quality_hold)] {
+        if !(0..=99).contains(&value) {
+            return Err(format!("{key} must be between 0 and 99, got {value}"));
+        }
+    }
+    if profile.min_quality_hold > profile.min_quality && profile.min_quality > 0 {
+        return Err(format!(
+            "min_quality_hold ({}) cannot be above min_quality ({})",
+            profile.min_quality_hold, profile.min_quality
+        ));
+    }
+    Ok(())
 }
 
 /// What to say when the settings file is not there: how to make one.

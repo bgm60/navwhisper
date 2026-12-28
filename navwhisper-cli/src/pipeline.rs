@@ -32,6 +32,33 @@ pub struct Pipeline {
     /// The release count of the last character seen. When it changes, the
     /// lock was released in between, and the line in progress is ended.
     releases: usize,
+    /// Keeps text with a poor signal quality out of the output, if set.
+    gate: Option<QualityGate>,
+}
+
+/// Lets characters through only while the signal quality is good enough.
+/// It opens when the reading reaches `start` and closes when it falls below
+/// `hold`, so that a reading wobbling around one value does not chop a line
+/// into pieces. It starts closed.
+#[derive(Debug, Clone, Copy)]
+struct QualityGate {
+    start: u8,
+    hold: u8,
+    open: bool,
+}
+
+impl QualityGate {
+    /// Says whether a character may be printed at this quality reading.
+    fn passes(&mut self, quality: u8) -> bool {
+        if self.open {
+            if quality < self.hold {
+                self.open = false;
+            }
+        } else if quality >= self.start {
+            self.open = true;
+        }
+        self.open
+    }
 }
 
 impl Pipeline {
@@ -49,6 +76,7 @@ impl Pipeline {
             meter: QualityMeter::new(quality_window),
             assembler,
             releases: 0,
+            gate: None,
         }
     }
 
@@ -61,6 +89,27 @@ impl Pipeline {
             DEFAULT_WINDOW,
             assembler,
         )
+    }
+
+    /// The Python decoder's rules exactly, with the idle test off, so a test
+    /// can compare the output with the Python reference text.
+    #[cfg(test)]
+    pub fn with_python_rules(assembler: LineAssembler) -> Self {
+        Pipeline::new(
+            &FrontEndConfig::default(),
+            DEFAULT_LOOP_GAIN,
+            SoftLockParams { idle_test: false, ..SoftLockParams::default() },
+            DEFAULT_WINDOW,
+            assembler,
+        )
+    }
+
+    /// Prints nothing while the signal quality is poor: the text starts to
+    /// come out when the reading reaches `start` and stops when it falls
+    /// below `hold`. A `start` of 0 leaves the gate off.
+    pub fn with_quality_gate(mut self, start: u8, hold: u8) -> Self {
+        self.gate = (start > 0).then_some(QualityGate { start, hold: hold.min(start), open: false });
+        self
     }
 
     /// Puts the 400 Hz band-pass filter, centred on `centre_hz`, in front of
@@ -121,6 +170,11 @@ impl Pipeline {
             self.releases = event.releases;
             self.assembler.end_line();
         }
+        if let Some(gate) = self.gate.as_mut() {
+            if !gate.passes(self.meter.level()) {
+                return;
+            }
+        }
         let meter = &self.meter;
         self.assembler.feed(event.ch, || meter.level());
     }
@@ -138,7 +192,7 @@ mod tests {
     fn run(samples: &[f32], chunk_len: usize) -> Vec<String> {
         let rows = Rc::new(RefCell::new(Vec::new()));
         let mut pipeline =
-            Pipeline::with_defaults(LineAssembler::new(vec![Box::new(Recorder::new(&rows))]));
+            Pipeline::with_python_rules(LineAssembler::new(vec![Box::new(Recorder::new(&rows))]));
         for chunk in samples.chunks(chunk_len) {
             pipeline.push(chunk);
         }
@@ -241,7 +295,7 @@ mod tests {
         let samples = testutil::read_wav(&testutil::vector_path("synth_clean_seed2", "input.wav"));
         let plain = run(&samples, 4096);
         let rows = Rc::new(RefCell::new(Vec::new()));
-        let mut pipeline = Pipeline::with_defaults(LineAssembler::new(vec![Box::new(Recorder::new(&rows))]));
+        let mut pipeline = Pipeline::with_python_rules(LineAssembler::new(vec![Box::new(Recorder::new(&rows))]));
         assert!(pipeline.bandpass.is_none());
         for chunk in samples.chunks(4096) {
             pipeline.push(chunk);
@@ -283,6 +337,45 @@ mod tests {
                 assert_eq!(run(&samples, chunk_len), reference, "{set}: chunk length {chunk_len}");
             }
         }
+    }
+
+    #[test]
+    fn the_quality_gate_opens_at_the_start_level_and_closes_below_the_hold_level() {
+        let mut gate = QualityGate { start: 12, hold: 8, open: false };
+        let passed: Vec<bool> = [5, 11, 12, 9, 8, 7, 9, 11, 12, 30].iter().map(|&q| gate.passes(q)).collect();
+        assert_eq!(passed, [false, false, true, true, true, false, false, false, true, true]);
+    }
+
+    #[test]
+    fn a_start_level_of_zero_leaves_the_gate_off_and_a_hold_above_the_start_is_lowered() {
+        let off = Pipeline::with_defaults(LineAssembler::new(Vec::new())).with_quality_gate(0, 0);
+        assert!(off.gate.is_none());
+        let gate = Pipeline::with_defaults(LineAssembler::new(Vec::new())).with_quality_gate(12, 40).gate.unwrap();
+        assert_eq!((gate.start, gate.hold), (12, 12));
+    }
+
+    #[test]
+    fn the_quality_gate_only_removes_text_and_a_high_start_level_removes_all_of_it() {
+        let samples = testutil::read_wav(&testutil::vector_path("scen_two_messages", "input.wav"));
+        let text = |gate: Option<(u8, u8)>| {
+            let rows = Rc::new(RefCell::new(Vec::new()));
+            let mut pipeline = Pipeline::with_defaults(LineAssembler::new(vec![Box::new(Recorder::new(&rows))]));
+            if let Some((start, hold)) = gate {
+                pipeline = pipeline.with_quality_gate(start, hold);
+            }
+            for chunk in samples.chunks(4096) {
+                pipeline.push(chunk);
+            }
+            pipeline.finish();
+            let rows = rows.borrow().clone();
+            rows.iter().filter(|row| row.starts_with("W,")).count()
+        };
+        let ungated = text(None);
+        assert!(ungated > 100);
+        assert_eq!(text(Some((0, 0))), ungated);
+        let gated = text(Some((12, 8)));
+        assert!(gated < ungated, "{gated} of {ungated}");
+        assert_eq!(text(Some((99, 99))), 0);
     }
 
     #[test]

@@ -40,6 +40,10 @@ pub struct SoftLockParams {
     pub max_letter_run: usize,
     /// Idle look-alike pairs in a row before they are dropped (0 = off).
     pub ghost_hold: usize,
+    /// Treat a pair as idle when idle explains the soft values better than
+    /// any repeated character does, so a noisy idle pair prints nothing
+    /// instead of a stray W, A or ~ (false = the Python decoder's rule).
+    pub idle_test: bool,
 }
 
 impl Default for SoftLockParams {
@@ -66,6 +70,7 @@ impl Default for SoftLockParams {
             own_release_hold: 25,
             max_letter_run: 8,
             ghost_hold: 3,
+            idle_test: true,
         }
     }
 }

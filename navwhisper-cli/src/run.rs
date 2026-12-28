@@ -56,7 +56,7 @@ mod tests {
     use std::rc::Rc;
 
     fn pipeline(rows: &Rc<RefCell<Vec<String>>>) -> Pipeline {
-        Pipeline::with_defaults(LineAssembler::new(vec![Box::new(Recorder::new(rows))]))
+        Pipeline::with_python_rules(LineAssembler::new(vec![Box::new(Recorder::new(rows))]))
     }
 
     /// Decodes a recording through the real WAV reader and returns the line
